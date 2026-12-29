@@ -106,7 +106,6 @@
 	--soft: 68, 64, 60;
 	/* A step darker than the foundation's, for 4.5:1 on the actions fill too */
 	--muted: 98, 93, 87;
-	--hairline: 220, 216, 209;
 	--border: 138, 132, 124;
 	--accent: 212, 130, 30;
 	--focus: 176, 98, 0;
@@ -143,7 +142,6 @@
 		--foreground: 242, 240, 236;
 		--soft: 214, 210, 204;
 		--muted: 160, 154, 146;
-		--hairline: 64, 61, 57;
 		--border: 112, 108, 102;
 		--focus: 212, 130, 30;
 		--paper: 13, 12, 11;
@@ -288,7 +286,7 @@ code {
 
 	/* Else nothing marks where it ends on a dark page */
 	@media (prefers-color-scheme: dark) {
-		border-color: rgb(64, 61, 57);
+		border-color: rgb(var(--border-soft));
 	}
 
 	figcaption {

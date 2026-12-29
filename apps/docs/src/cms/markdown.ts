@@ -54,26 +54,41 @@ const highlighter = () =>
 const highlighted = new Map<string, string>()
 const HIGHLIGHTS = 500
 
-const STEP = /^([^|]+)\|([^|]+)\|([^|]+)$/
+const titleOf = (info: string) => /title="([^"]+)"/.exec(info)?.[1]
+
+/** The parts of a line between its pipes, except those inside code. */
+const split = (line: string) =>
+	line
+		.split(/(`[^`]*`)/)
+		.reduce<string[]>(
+			(parts, piece, index) => {
+				const [first, ...rest] = index % 2 ? [piece] : piece.split('|')
+				parts[parts.length - 1] += first
+				parts.push(...rest)
+				return parts
+			},
+			[''],
+		)
+		.map((part) => part.trim())
 
 /** A `timeline` block: lines of three parts are steps, the rest is the caption. */
 function renderTimeline(code: string, info: string, inline: (text: string) => string) {
 	const steps: string[][] = []
 	const caption: string[] = []
 	for (const line of code.split('\n').map((each) => each.trim())) {
-		const step = STEP.exec(line)
-		if (step) {
-			steps.push(step.slice(1).map((part) => part.trim()))
-		} else if (line.includes('|')) {
+		const parts = split(line)
+		if (parts.length === 3 && !parts.includes('')) {
+			steps.push(parts)
+		} else if (parts.length > 1) {
 			return
 		} else if (line) {
 			caption.push(line)
 		}
 	}
-	if (!steps.length || steps.some((step) => step.includes(''))) {
+	if (!steps.length) {
 		return
 	}
-	const title = escapeHtml(/title="([^"]+)"/.exec(info)?.[1] ?? '')
+	const title = escapeHtml(titleOf(info) ?? '')
 	const items = steps.map(([name, detail, text], index) => {
 		const parts = [name!, detail!, text!].map(inline)
 		// Later steps are drawn longer
@@ -106,7 +121,7 @@ export function renderCode(code: string, info = '') {
 	const asked = info.split(' ')[0] || 'text'
 	// An editor may name any language: without a grammar it is shown plain
 	const lang = highlighter().getLoadedLanguages().includes(asked) ? asked : 'text'
-	const title = /title="([^"]+)"/.exec(info)?.[1]
+	const title = titleOf(info)
 	const html = highlighter().codeToHtml(code.trimEnd(), {
 		lang,
 		theme: THEME.name,
@@ -154,7 +169,7 @@ export function renderMarkdown(body: string) {
 						.parseInline((first as Tokens.Paragraph).tokens)
 						.replace(/^\[!\w+\]\s*(<br>)?\s*/, '')
 					const body = `${text && `<p>${text}</p>\n`}${this.parser.parse(rest)}`
-					return `<div class="note" data-kind="${kind}" role="note" aria-label="${label}"><p class="note-label"><svg viewBox="0 0 24 24" aria-hidden="true">${mark}</svg>${label}</p>${body}</div>\n`
+					return `<div class="note" data-kind="${kind}" role="note"><p class="note-label"><svg viewBox="0 0 24 24" aria-hidden="true">${mark}</svg>${label}</p>${body}</div>\n`
 				},
 				heading({ tokens, depth }: Tokens.Heading) {
 					const inner = this.parser.parseInline(tokens)

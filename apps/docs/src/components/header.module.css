@@ -29,8 +29,7 @@
 		color: rgb(var(--soft));
 	}
 
-	nav a:hover,
-	nav a[aria-current] {
+	nav a:hover {
 		background: rgb(var(--actions));
 		color: rgb(var(--foreground));
 	}

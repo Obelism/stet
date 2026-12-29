@@ -405,6 +405,7 @@
 
 	:global(.timeline-detail) {
 		grid-area: detail;
+		overflow-wrap: anywhere;
 		text-align: right;
 	}
 
@@ -427,12 +428,13 @@
 
 		:global(.timeline li) {
 			flex: var(--weight) 1 0;
+			grid-template-columns: minmax(min-content, 1fr) auto;
 			grid-template-rows: minmax(2.75rem, auto) auto auto;
 			grid-template-areas:
 				'name detail'
 				'dots dots'
 				'text text';
-			min-width: 0;
+			min-width: min-content;
 			padding: 0;
 			font-size: 0.8125rem;
 		}

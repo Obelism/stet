@@ -82,7 +82,8 @@ describe('notes and timelines', () => {
 		['warning', 'warning', 'Watch out'],
 	])('renders a [!%s] quote as a note', (marker, kind, label) => {
 		const out = html(`> [!${marker}]\n> With \`code\`.\n>\n> - and a list`)
-		expect(out).toContain(`data-kind="${kind}" role="note" aria-label="${label}"`)
+		expect(out).toContain(`data-kind="${kind}" role="note"`)
+		expect(out).toContain(`</svg>${label}</p>`)
 		expect(out).toContain('<p>With <code>code</code>.</p>')
 		expect(out).toContain('<li>and a list</li>')
 		expect(out).not.toMatch(/\[!|<blockquote/)
@@ -110,6 +111,12 @@ describe('notes and timelines', () => {
 		expect(out.match(/<li /g)).toHaveLength(2)
 		expect(out).toContain('<span class="timeline-name"><code>maxAge</code></span>')
 		expect(out).toContain('<p class="timeline-end">The <code>end</code>.</p>')
+	})
+
+	it('leaves a pipe inside code alone', () => {
+		const out = html(fence('`a | b` | x | y\nUse `c | d`.'))
+		expect(out).toContain('<span class="timeline-name"><code>a | b</code></span>')
+		expect(out).toContain('<p class="timeline-end">Use <code>c | d</code>.</p>')
 	})
 
 	it.each(['no steps', 'a | b', '| a | b | c |', 'a |  | c', 'a | b | c\nd | e', ''])(
