@@ -14,6 +14,12 @@ export type PagePolicy = {
 	 * the cache, with its whole query.
 	 */
 	uncachedParams?: (name: string, value: string) => boolean
+	/**
+	 * Which paths of the route the policy covers. It gets the decoded path, such
+	 * as `/a b`. Any other path is answered without the cache, with the request
+	 * as it came. Only in `pages`.
+	 */
+	match?: (path: string) => boolean
 }
 
 /** The dynamic pages of Waku's generated types. Any path before those exist. */
@@ -187,6 +193,25 @@ export function overlapWarnings(
 	)
 }
 
+/** Whether nothing in the path is fixed. */
+function matchesAnything(spec: Segment[]) {
+	const at = spec.findIndex((segment) => segment.type === 'catchAll')
+	const isOpen = (segment: Segment) =>
+		segment.type === 'param' && !segment.prefix && !segment.suffix
+	return at !== -1 && spec.slice(0, at).every(isOpen)
+}
+
+/** One warning for each catch-all that matches anything and whose policy has no `match`. */
+export function catchAllWarnings(srcDir: string, routes: PageRoute[]) {
+	const paths = routes.flatMap(({ path, spec, policy }) =>
+		matchesAnything(spec) && policy && !policy.match ? [path] : [],
+	)
+	return [...new Set(paths)].map(
+		(path) =>
+			`[stet] ${path} has a cache policy for every path without a page of its own: what middleware answers is cached too, without cookies. Say which paths it covers with \`match\` in \`pages\` of ${srcDir}/stet.ts.`,
+	)
+}
+
 function matchSegment(spec: Segment, segment: string) {
 	if (spec.type === 'literal') {
 		return spec.name === segment
@@ -220,12 +245,38 @@ function matches(spec: Segment[], parts: string[]) {
 	)
 }
 
+// Escaped unreserved characters. No browser sends them, Waku reads another path,
+// and each spelling would be a cache entry of its own
+const NEEDLESS_ESCAPE = /%(?:2[de]|3\d|[46][1-9a-f]|[57][\da]|5f|7e)/i
+const HIDDEN_SEPARATOR = /%2f|%5c/i
+const WELL_KNOWN = /^\/\.well-known(?:\/|%2f|%5c|$)/i
+
+function decode(path: string) {
+	try {
+		return decodeURIComponent(path)
+	} catch {
+		return null
+	}
+}
+
+function covers({ spec, policy }: PageRoute, path: string) {
+	if (WELL_KNOWN.test(path) && spec.some((segment) => segment.type === 'catchAll')) {
+		return false
+	}
+	if (!policy?.match) {
+		return true
+	}
+	const decoded = HIDDEN_SEPARATOR.test(path) ? null : decode(path)
+	return decoded !== null && policy.match(decoded)
+}
+
 export function matchPage(routes: PageRoute[], path: string): PagePolicy | undefined {
 	const parts = path === '/' ? [] : path.slice(1).split('/')
-	if (parts.includes('')) {
+	if (parts.includes('') || NEEDLESS_ESCAPE.test(path)) {
 		return
 	}
-	return routes.find((route) => matches(route.spec, parts))?.policy
+	const route = routes.find((route) => matches(route.spec, parts))
+	return route && covers(route, path) ? route.policy : undefined
 }
 
 const DOT_SEGMENT = /(?:^|[/\\]|%2f|%5c)(?:\.|%2e){1,2}(?=$|[/\\]|%2f|%5c)/i
@@ -273,10 +324,15 @@ function routePath({ pathname }: URL) {
 	return path !== null && isRoutePath(path) ? path : null
 }
 
+function requestPolicy(url: URL, pages: PageRoute[]) {
+	const path = routePath(url)
+	const policy = path === null ? undefined : matchPage(pages, path)
+	return policy && { path: path!, policy }
+}
+
 /** Whether the request is for a page with a policy, cached or not. */
 export function hasPolicy(request: Request, pages: PageRoute[]) {
-	const path = routePath(new URL(request.url))
-	return path !== null && !!matchPage(pages, path)
+	return !!requestPolicy(new URL(request.url), pages)
 }
 
 /**
@@ -292,14 +348,11 @@ export function toPageRequest(
 	}
 	const url = new URL(request.url)
 	const isRsc = url.pathname.startsWith('/RSC/')
-	const path = routePath(url)
-	if (path === null) {
+	const found = requestPolicy(url, pages)
+	if (!found) {
 		return null
 	}
-	const policy = matchPage(pages, path)
-	if (!policy) {
-		return null
-	}
+	const { path, policy } = found
 	const search = isRsc ? new URLSearchParams(url.searchParams.get('query') ?? '') : url.searchParams
 	const { uncachedParams } = policy
 	if (uncachedParams && [...search].some(([name, value]) => uncachedParams(name, value))) {

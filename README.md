@@ -64,6 +64,66 @@ cache. **A `304` only updates `Cache-Control`** (see
 `Cloudflare-CDN-Cache-Control` and the tags: when one of them changes, the page
 is sent whole. The `ETag` of data likewise differs per state.
 
+### Catch-all pages
+
+A policy on a root `[...slugs]` page covers every path without a page of its
+own. That includes what middleware answers, such as `/oauth/token` or a moved
+page, which Stet can't see. A covered request loses its cookies and
+`Authorization`, and its answer may be cached for everyone.
+
+Say which paths the policy covers with `match`. It gets the decoded path, as
+`/a b` or `/`, the same for the HTML and its navigation payload. A path it
+refuses is answered without the cache, with the request as it came. So is a path
+with an encoded slash or one that can't be decoded. `match` is a function, so it
+goes in `pages` of `src/stet.ts`, not in `pageCache`. On any route, a path that
+escapes a letter, digit, `-`, `.`, `_` or `~`, as `/%61bout`, is never cached.
+
+```ts
+export default defineStet({
+	pages: {
+		'/[...slugs]': {
+			maxAge: 300,
+			swr: 3600,
+			// Only what looks like a page. Leave out moved pages that middleware redirects
+			match: (path) => /^(\/[a-z0-9-]*)+$/.test(path) && !/^\/(api|oauth)(\/|$)/.test(path),
+		},
+	},
+})
+```
+
+A catch-all policy never covers `/.well-known`, with or without `match`. A page
+file at a literal path there can have its own policy. A root catch-all with a
+policy and no `match`, or one below only params such as `/[lang]/[...rest]`,
+gives a warning in the build and in `waku dev`.
+
+To stop made-up URLs early, keep one cached list of the paths that exist. Check
+the slug against it before loading anything else, so a made-up path costs no source
+call:
+
+```tsx
+const getPagePaths = defineData({
+	name: 'page-paths',
+	maxAge: 300,
+	tags: () => ['page-paths'],
+	load: () => listPagePaths(),
+})
+
+export default async function Page({ params: { slugs } }: PageProps<'/[...slugs]'>) {
+	const path = `/${slugs.join('/')}`
+	if (!(await getPagePaths()).includes(path)) {
+		return requestNotFound() // from 'waku/router/server'
+	}
+	// Load and render the page
+}
+
+export const getConfig = async () => ({ render: 'dynamic' }) as const
+```
+
+Revalidate `page-paths` when a page is added or removed. Every page that reads
+the list carries its tag, so this renders them all again. A made-up path still
+makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
+[Security](#security).
+
 ## Images
 
 An answer of the image route is held in memory to be checked before it is

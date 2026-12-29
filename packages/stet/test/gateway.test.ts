@@ -321,3 +321,82 @@ describe('during the build', () => {
 		expect(seen[0]).toBe(request)
 	})
 })
+
+describe('a root catch-all with `match`', () => {
+	const got: Request[] = []
+	const fromMiddleware = async (request: Request) => {
+		got.push(request)
+		return new Response('live', { headers: { 'Cache-Control': 'private, no-store' } })
+	}
+	const matching = createWorker({
+		waku: { fetch: fromMiddleware },
+		pages: { '/[...rest]': { maxAge: 10, swr: 20, match: (path) => path === '/about' } },
+	})
+	const withCredentials = { headers: { cookie: 'a=1', authorization: 'Bearer x' } }
+	const send = async (path: string, init: RequestInit = withCredentials) => {
+		const request = new Request(`https://h${path}`, init)
+		const response = await matching.handler.fetch(request, {}, {} as ExecutionContext)
+		return { request, response }
+	}
+	beforeAll(() => {
+		env.ASSETS = {
+			fetch: async (request: Request) =>
+				new URL(request.url).pathname === '/static'
+					? new Response('asset')
+					: new Response(null, { status: 404 }),
+		}
+	})
+	beforeEach(() => {
+		got.length = 0
+	})
+
+	it.each([
+		'/.well-known/oauth-authorization-server?a=1',
+		'/oauth/token?grant=x',
+		'/api/unknown',
+		'/api/unknown/?b=2',
+		'/RSC/R/api/unknown.txt?query=a%3D1',
+		'/%61bout?utm=1',
+		'/RSC/R/%61bout.txt',
+	])('leaves %s to the app as it came', async (path) => {
+		const { request, response } = await send(path)
+		expect(got).toEqual([request])
+		expect(got[0]).toBe(request)
+		expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+		expect(appRequests).toHaveLength(0)
+	})
+
+	it('leaves a POST as it came', async () => {
+		const { request } = await send('/oauth/token', { method: 'POST', body: 'x' })
+		expect(got[0]).toBe(request)
+	})
+
+	it.each([
+		['/about?utm=1', 'https://h/about'],
+		['/about/', 'https://h/about'],
+		['/RSC/R/about.txt', 'https://h/RSC/R/about.txt?query='],
+	])('rebuilds and caches %s', async (path, url) => {
+		const { response } = await send(path)
+		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBe('public, max-age=10')
+		expect(appRequests.map((request) => request.url)).toEqual([url])
+		expect(appRequests[0]!.headers.get('cookie')).toBeNull()
+		expect(appRequests[0]!.headers.get('authorization')).toBeNull()
+		expect(got).toEqual([])
+	})
+
+	it('serves a file at an uncovered path from the assets', async () => {
+		const { response } = await send('/static')
+		expect(await response.text()).toBe('asset')
+		expect(got).toEqual([])
+	})
+
+	it('leaves an uncovered path as it came without a cache too', async () => {
+		runtime.uncached = true
+		try {
+			const { request } = await send('/api/unknown?a=1')
+			expect(got[0]).toBe(request)
+		} finally {
+			runtime.uncached = false
+		}
+	})
+})

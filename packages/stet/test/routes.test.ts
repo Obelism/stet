@@ -181,3 +181,127 @@ describe('toPageRequest', () => {
 		expect(request('/products/tee/index.html')).toBeUndefined()
 	})
 })
+
+describe('a catch-all policy', () => {
+	const life = { maxAge: 1, swr: 1 }
+	const seen: string[] = []
+	const covered = pageRoutes(
+		['./pages/[...slugs].tsx', './pages/account.tsx'],
+		{},
+		{
+			'/[...slugs]': {
+				...life,
+				match: (path) => {
+					seen.push(path)
+					return ['/', '/about', '/café', '/.well-known/x', '/a b'].includes(path)
+				},
+			},
+		},
+	)
+	const to = (path: string) => toPageRequest(new Request(`https://shop.test${path}`), covered)
+
+	it.each([
+		['/', '/'],
+		['/about', '/about'],
+		['/about/', '/about'],
+		['/caf%C3%A9', '/café'],
+		['/a%20b', '/a b'],
+		['/RSC/R/_root.txt', '/'],
+		['/RSC/R/about.txt', '/about'],
+	])('gives `match` the decoded path of %s', (path, decoded) => {
+		seen.length = 0
+		expect(to(path)).not.toBeNull()
+		expect(seen).toEqual([decoded])
+	})
+
+	it.each([
+		'/nope',
+		'/RSC/R/nope.txt',
+		'/a%2fb',
+		'/a%2Fb',
+		'/a%5cb',
+		'/a%5Cb',
+		'/RSC/R/a%2fb.txt',
+		'/%zz',
+		'/RSC/R/%zz.txt',
+		'/%C3',
+	])('does not cover %s', (path) => {
+		expect(to(path)).toBeNull()
+	})
+
+	it.each([
+		'/%61bout',
+		'/RSC/R/%61bout.txt',
+		'/%61ccount',
+		'/RSC/R/%61ccount.txt',
+		'/%41',
+		'/%5A',
+		'/%30',
+		'/a%2Db',
+		'/a%2eb',
+		'/a%5Fb',
+		'/a%7Eb',
+	])('never covers the needless escape of %s', (path) => {
+		seen.length = 0
+		expect(to(path)).toBeNull()
+		expect(seen).toEqual([])
+		const files = ['./pages/[...slugs].tsx', './pages/account.tsx']
+		const open = pageRoutes(files, {}, { '/[...slugs]': life })
+		expect(toPageRequest(new Request(`https://shop.test${path}`), open)).toBeNull()
+	})
+
+	it('never covers a needless escape in a param', () => {
+		const routes = pageRoutes(['./pages/[slug].tsx'], {}, { '/[slug]': life })
+		expect(matchPage(routes, '/%61bc')).toBeUndefined()
+		expect(matchPage(routes, '/a%20b')).toBe(life)
+		expect(matchPage(routes, '/%2561')).toBe(life)
+	})
+
+	it.each([
+		'/.well-known',
+		'/.well-known/x',
+		'/.well-known/%zz',
+		'/.well-known%2fx',
+		'/.well-known%2Fx',
+		'/.well-known%5cx',
+		'/.well-known/a/b',
+		'/%2ewell-known/x',
+		'/%2Ewell-known',
+		'/.well%2Dknown/x',
+		'/RSC/R/.well-known/x.txt',
+	])('never covers %s', (path) => {
+		seen.length = 0
+		expect(to(path)).toBeNull()
+		expect(seen).toEqual([])
+		const open = pageRoutes(['./pages/[...slugs].tsx'], {}, { '/[...slugs]': life })
+		expect(toPageRequest(new Request(`https://shop.test${path}`), open)).toBeNull()
+	})
+
+	it('leaves well-known out of any route with a catch-all', () => {
+		const files = ['./pages/[lang]/[...rest].tsx', './pages/[...rest]/end.tsx']
+		const routes = pageRoutes(files, {}, { '/[lang]/[...rest]': life, '/[...rest]/end': life })
+		for (const path of ['/.well-known/x', '/.well-known/end']) {
+			expect(matchPage(routes, path), path).toBeUndefined()
+		}
+		expect(matchPage(routes, '/.well-knownish/x')).toBe(life)
+	})
+
+	it('keeps the policy of a literal well-known page', () => {
+		const files = ['./pages/[...rest].tsx', './pages/.well-known/terms.tsx']
+		const routes = pageRoutes(files, {}, { '/.well-known/terms': life })
+		expect(matchPage(routes, '/.well-known/terms')).toBe(life)
+		expect(matchPage(routes, '/%2ewell-known/other')).toBeUndefined()
+	})
+
+	it('does not fall through to another policy, and leaves other routes theirs', () => {
+		const files = ['./pages/[...rest].tsx', './pages/docs/[...path].tsx', './pages/about.tsx']
+		const routes = pageRoutes(
+			files,
+			{},
+			{ '/[...rest]': life, '/docs/[...path]': { ...life, match: () => false }, '/about': life },
+		)
+		expect(matchPage(routes, '/docs/a')).toBeUndefined()
+		expect(matchPage(routes, '/about')).toBe(life)
+		expect(to('/account')).toBeNull()
+	})
+})

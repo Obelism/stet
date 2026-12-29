@@ -14,3 +14,6 @@ export const known: PagePolicies = { '/products/[handle]': life }
 export const typo: PagePolicies = { '/products/[handel]': life }
 // @ts-expect-error a static page
 export const prerendered: PagePolicies = { '/': life }
+export const matched: PagePolicies = {
+	'/products/[handle]': { ...life, match: (path) => path.startsWith('/products/') },
+}
