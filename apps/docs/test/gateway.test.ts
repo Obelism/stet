@@ -10,6 +10,8 @@ beforeEach(() => {
 	env.PREVIEW_LIMIT = { limit }
 })
 
+const bypass = stet.bypass as (request: Request) => boolean
+
 const ask = async (url: string) => stet.onRequest!(new Request(url), {} as ExecutionContext)
 
 const headers = async (url: string) => {
@@ -26,7 +28,7 @@ describe('the gateway', () => {
 
 	it('keeps a preview out of every cache and index', async () => {
 		const url = `https://stet.obelism.studio/docs/pages?cms_token=${TOKEN}`
-		expect(stet.bypass!(new Request(url))).toBe(true)
+		expect(bypass(new Request(url))).toBe(true)
 		expect((await headers(url))?.get('Cache-Control')).toBe('private, no-store')
 		expect((await headers(url))?.get('X-Robots-Tag')).toBe('noindex')
 	})
@@ -35,7 +37,7 @@ describe('the gateway', () => {
 		'takes made up token %# for no preview at all',
 		async (token) => {
 			const url = `https://stet.obelism.studio/docs/pages?cms_token=${token}`
-			expect(stet.bypass!(new Request(url))).toBe(false)
+			expect(bypass(new Request(url))).toBe(false)
 			expect(await headers(url)).toBeUndefined()
 			expect(limit).not.toHaveBeenCalled()
 		},

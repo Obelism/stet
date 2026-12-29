@@ -126,6 +126,90 @@ the list carries its tag, so this renders them all again. A made-up path still
 makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 [Security](#security).
 
+### What runs when
+
+| The answer comes from    | `onRequest` and `bypass` run | Middleware and the render run | They see cookies and `Authorization` | `Cache-Control` to the visitor |
+| ------------------------ | ---------------------------- | ----------------------------- | ------------------------------------ | ------------------------------ |
+| The cache (hit)          | yes                          | no                            |                                      | Stet's                         |
+| A render to cache (miss) | yes                          | yes                           | no                                   | Stet's                         |
+| A bypass                 | yes                          | yes                           | yes                                  | the app's own                  |
+| A route without a policy | yes                          | yes                           | yes                                  | the app's own                  |
+| A file from the build    | only with `run_worker_first` | no                            |                                      | the assets'                    |
+
+- When the cache refreshes a page in the background, middleware and the render run
+  as on a miss, and nobody gets the answer.
+- Stet's `Cache-Control` is `public, max-age=0, must-revalidate`, or
+  `private, no-store` for a page that can't be stored, such as one with a
+  `Set-Cookie`. An answer that gets a cookie from `onRequest` is made `private`,
+  and the page itself stays cached.
+- A bypass or a route without a policy is never stored by Stet.
+- With `run_worker_first`, a bypass renders a prerendered page live too.
+
+Middleware does not run on a hit, and on a miss or refresh it sees no cookies.
+So decide in `onRequest` what every visit needs, such as a cookie for an A/B
+test or a redirect. Use `bypass` for what has to reach the app: draft mode, a
+signed-in visitor, another format asked for with `Accept`.
+
+```ts
+export default defineStet({
+	bypass: { cookies: ['session'], accept: ['text/markdown'] },
+})
+```
+
+Cookie names match exactly. List every name, as a library may add a prefix or a
+number, such as `__Secure-session` or `session.0`.
+
+Middleware can only renew a session when the session cookie is in `bypass`. A
+page rendered at build time also needs `run_worker_first`. Middleware that sets a
+cookie on every request without one keeps a page out of the cache, so set such a
+cookie in `onRequest`.
+
+A path with a trailing slash, other than `/`, is not a cached page. It reaches
+the app as it came, so the app can redirect it. Waku itself does not: it renders
+`/about/` as `/about`, on every visit. Redirect in `onRequest` or middleware.
+
+### A render that is not cached
+
+`noStore()` keeps a render out of the cache. Use it when a page shows built-in
+content instead of the real one, so that it is not cached as a good page.
+
+```tsx
+import { noStore } from '@obelism/stet'
+
+export default async function Page() {
+	let content
+	try {
+		content = await getContent()
+	} catch {
+		noStore()
+		content = builtInContent
+	}
+	// Render the page
+}
+```
+
+`getContent` is a `defineData` read. It already falls back to stale data and a
+KV copy when the source fails. So this is for when there is nothing at all, or
+when your app has its own time limit.
+
+A first render is shown with `private, no-store`. On a refresh the good page
+stays in the cache, and visitors get that one, not the fallback. This lasts for
+`stale-while-revalidate` and then `stale-if-error`. After that every visitor gets
+a render of their own, until one can be cached again. Each such visit renders
+twice, as the refresh is tried first. A page that is purged is gone, so there the
+fallback shows at once.
+
+`cacheFor(seconds)` caches a page at most that long, without
+`stale-while-revalidate`. It does replace the cached page, so it is for content
+that is right but short-lived. `stale-if-error` is not shortened. A page that may
+never outlive its time, such as a countdown, needs `staleIfError: 0`.
+
+The HTML page and its navigation payload are rendered and cached separately, so
+each decides for itself. Call both in the component. They throw inside a `load`
+and in a static layout, root or slice. In `waku dev` and in a page without a
+policy they do nothing. A static page keeps what it was built with, also when
+that is a fallback.
+
 ## Images
 
 An answer of the image route is held in memory to be checked before it is
@@ -161,6 +245,10 @@ With the default budget, one new tag per publish:
 | 10, 1 s apart  | 4     | 5                                | 11 s                            |
 | 10, 3 s apart  | 8     | 8                                | 11 s                            |
 | 10, 15 s apart | 18    | 18                               | 26 s, 41 s when visited         |
+
+The second column is higher for a few publishes because a changed answer is
+invalidated once more while it settles. With [`settle: false`](#a-source-that-never-answers-old)
+visits add no calls.
 
 Cloudflare limits purge and invalidate calls to 5 a minute with a burst of 25,
 for the whole account and the same on every plan. The `Revalidator` keeps its own
@@ -358,6 +446,35 @@ product that may not exist, a list-wide tag such as `products-index` for a list
 that a new item can join. The tags of the previous answer for the same
 arguments count too, from the KV copy, which is only a help: KV is eventually
 consistent and `null` results are not kept.
+
+#### A source that never answers old
+
+With `settle: false` in `defineStet`, the source is trusted to answer with the
+new value from the moment it has changed. That saves:
+
+- the window: a result loaded after the change is cached for its full `maxAge`,
+  and pages get their own policy again once the purge is over,
+- the hold objects,
+- the second invalidate.
+
+What stays is protection against work that was already running:
+
+- A result is cached for 1 second when its `load` started before the change, or
+  within a second after it, as clocks differ.
+- A page is cached for 1 second while a change to one of its tags waits for its
+  purge. So is one that read such a result, or whose render started before the
+  purge was over.
+- For 30 seconds after a `hardPurge`, its pages are cached for 1 second too.
+- When the `Revalidator` can not be reached, both are cached as while settling.
+- `hardPurge` and the doubt about one `null` work as above.
+
+Work that was running at the change and takes over 30 seconds is not recognised.
+A page built from a fallback copy, as the source failed, stays at 15 seconds.
+
+There is no hold and no settling after the change. If the source, or a CDN or
+read replica in front of it, does answer old once after the change, that answer
+is cached for its full `maxAge`. So use `settle: false` only when reads go to the
+source of truth.
 
 ## When an entrypoint does not run
 

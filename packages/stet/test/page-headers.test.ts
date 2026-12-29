@@ -52,6 +52,31 @@ describe('decidePageHeaders', () => {
 			'Cache-Control': 'private, no-store',
 		})
 	})
+	it('does not cache what says noStore()', () => {
+		expect(decidePageHeaders({ ...good, noStore: true, cacheFor: 30 }, policy)).toEqual({
+			'Cache-Control': 'private, no-store',
+		})
+	})
+	it.each<[string, Partial<RenderOutcome>, string]>([
+		['less than the policy', { cacheFor: 30 }, 'max-age=30, stale-if-error=86400'],
+		['more than the policy', { cacheFor: 900 }, 'max-age=300, stale-if-error=86400'],
+		['more than a 404 gets', { status: 404, cacheFor: 90 }, 'max-age=60, stale-if-error=0'],
+		['less than a 404 gets', { status: 404, cacheFor: 5 }, 'max-age=5, stale-if-error=0'],
+		[
+			'more than degraded gets',
+			{ degraded: true, cacheFor: 30 },
+			'max-age=15, stale-if-error=86400',
+		],
+		['less than degraded gets', { degraded: true, cacheFor: 5 }, 'max-age=5, stale-if-error=86400'],
+		[
+			'more than settling gets',
+			{ settling: true, cacheFor: 30 },
+			'max-age=1, stale-if-error=86400',
+		],
+		['after a removal', { removed: true, cacheFor: 30 }, 'max-age=30, stale-if-error=0'],
+	])('takes cacheFor() %s', (_, patch, expected) => {
+		expect(edge(patch)).toBe(`public, ${expected}`)
+	})
 	it('removes only the etags from Vary', () => {
 		expect(withoutVaryOnEtags('X-Waku-Etags')).toBe('')
 		expect(withoutVaryOnEtags('Accept-Encoding, x-waku-etags')).toBe('Accept-Encoding')

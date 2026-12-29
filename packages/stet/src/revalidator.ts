@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { env } from './env.ts'
+import { env, type Changes } from './env.ts'
 import { appCache, dataCache } from './purge.ts'
 import { accept, heldUntil, peek, type Proposal } from './hold.ts'
 import {
@@ -11,6 +11,7 @@ import {
 	markPurged,
 	notBefore,
 	pendingRows,
+	purging,
 	type Store,
 } from './revalidation.ts'
 import {
@@ -43,17 +44,27 @@ export const setPurgeBudget = (value: PurgeBudget) => {
 // Shorter, and a render in flight during a purge could be cached for its full life
 const MIN_SETTLE_S = 10
 
-let settleMs = 30_000
+// How long changes, flushes and removals are told when the source is consistent
+const CONSISTENT_WINDOW_S = 30
 
-// A removal is timed by the object, a load by the Worker that did it
+let settleMs = 30_000
+let consistent = false
+
+// The object times changes and removals, the Worker loads and renders
 const CLOCK_SKEW_MS = 1000
 
-/** Seconds after a change in which the source may still answer with the old value. */
-export const setSettle = (seconds: number) => {
-	settleMs = Math.max(seconds, MIN_SETTLE_S) * 1000
+/**
+ * Seconds after a change in which the source may still answer with the old value,
+ * `false` when it never does.
+ */
+export const setSettle = (seconds: number | false) => {
+	consistent = seconds === false
+	settleMs = (seconds === false ? CONSISTENT_WINDOW_S : Math.max(seconds, MIN_SETTLE_S)) * 1000
 }
 
 export const settleSeconds = () => settleMs / 1000
+
+export const consistentSource = () => consistent
 
 /**
  * One object takes the tags to purge. Others, one per data key, hold what was
@@ -75,9 +86,14 @@ export class Revalidator extends DurableObject {
 
 	/** `settled`: nothing changed lately, only a removal from longer ago is there to tell. */
 	changes(tags: string[]) {
-		const recent = changes(this.store, tags, Date.now(), settleMs)
+		const now = Date.now()
+		const recent = changes(this.store, tags, now, settleMs)
 		const removedAt = lastRemoval(this.store, tags)
-		return removedAt ? { resetAt: 0, ...recent, removedAt, settled: !recent } : recent
+		// Lists what is pending, which only a consistent source needs
+		const purge = consistent ? purging(this.store, tags, now, settleMs) : undefined
+		return recent || removedAt || purge?.pending
+			? { resetAt: 0, ...recent, ...purge, removedAt, settled: !recent }
+			: undefined
 	}
 
 	async repurge(tags: string[]) {
@@ -117,6 +133,7 @@ export class Revalidator extends DurableObject {
 				budget,
 				now: Date.now,
 				windowMs: settleMs,
+				consistent,
 				sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 				invalidate: (target) => dataCache().invalidate(target),
 				purge: (target) => appCache().purge(target),
@@ -171,11 +188,30 @@ export const enqueueRevalidation = (tags: string[]) => revalidator().enqueue(tag
 
 export const revalidationStats = () => revalidator().stats()
 
-type Window = { changedAt?: number; resetAt: number; unavailable?: boolean }
+type Window = Changes & { unavailable?: boolean }
+
+/** Whether the answer of a load that started then may be the old one. */
+export const suspectData = (window: Window | undefined, startedAt: number) =>
+	!!window &&
+	(!consistent ||
+		!!window.unavailable ||
+		window.pending === undefined ||
+		(window.changedAt !== undefined && startedAt <= window.changedAt + CLOCK_SKEW_MS))
+
+/** Whether a render that started then may show what is about to be, or was just, purged. */
+export const suspectPage = (window: Window | undefined, startedAt: number) =>
+	!!window &&
+	(!consistent ||
+		!!window.unavailable ||
+		window.pending !== false ||
+		// A removal is purged outside the queue, so nothing says when that ended
+		window.resetAt > 0 ||
+		startedAt <= (window.purgedBy ?? 0) + CLOCK_SKEW_MS)
 
 /**
- * `window` is set while any of the tags changed recently. When that can not be
- * told, it did, without saying when. Nothing from before `removedAt` may be served.
+ * `window` is set while any of the tags changed recently, or for a consistent
+ * source waits for its purge. When that can not be told, it did, without saying
+ * when. Nothing from before `removedAt` may be served.
  */
 export async function settling(tags: string[]): Promise<{ window?: Window; removedAt: number }> {
 	if (!tags.length) {
@@ -185,7 +221,7 @@ export async function settling(tags: string[]): Promise<{ window?: Window; remov
 		const known = await revalidator().changes(tags)
 		const removedAt = known?.removedAt ?? known?.resetAt ?? 0
 		return {
-			window: known?.settled ? undefined : known,
+			window: known?.settled && !(consistent && known.pending) ? undefined : known,
 			removedAt: removedAt && removedAt + CLOCK_SKEW_MS,
 		}
 	} catch (error) {
@@ -209,6 +245,10 @@ export async function holdAnswer(key: string, { before, ...proposal }: Proposal)
 }
 
 export async function heldAnswer(key: string, resetAt: number) {
+	// Nothing is ever held for a consistent source
+	if (consistent) {
+		return
+	}
 	try {
 		return await holding(key).held(resetAt)
 	} catch (error) {

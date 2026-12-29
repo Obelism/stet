@@ -18,6 +18,8 @@ export type RenderOutcome = {
 	settling?: boolean
 	/** Something it shows was removed lately. */
 	removed?: boolean
+	noStore?: boolean
+	cacheFor?: number
 }
 
 export function decidePageHeaders(
@@ -29,6 +31,7 @@ export function decidePageHeaders(
 		(status !== 200 && status !== 404) ||
 		outcome.hasSetCookie ||
 		outcome.renderError ||
+		outcome.noStore ||
 		!outcome.versionMatches ||
 		!tagsFit(tags)
 	) {
@@ -46,6 +49,10 @@ export function decidePageHeaders(
 	// A degraded render may call the source again, so it stays longer
 	if (outcome.degraded || outcome.settling) {
 		maxAge = Math.min(maxAge, outcome.degraded ? DEGRADED_MAX_AGE : SETTLING_MAX_AGE)
+		swr = 0
+	}
+	if (outcome.cacheFor !== undefined) {
+		maxAge = Math.min(maxAge, outcome.cacheFor)
 		swr = 0
 	}
 

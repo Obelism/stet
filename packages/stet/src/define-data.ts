@@ -13,7 +13,7 @@ import {
 } from './env.ts'
 import { exportsLines } from './lifecycle.ts'
 import { deserialize, serialize, serializeArgs } from './serialize.ts'
-import { staticElementId } from './static-element.ts'
+import { refuseStaticElement } from './static-element.ts'
 import { encodeTag, fittingTags } from './tags.ts'
 import type { Versions } from './hold.ts'
 
@@ -239,13 +239,7 @@ export function defineData<Args, Result>(
 		if (loadContext.getStore()) {
 			throw new Error(`Data "${definition.name}" cannot be called inside a load`)
 		}
-		// Rendered once, so later renders would not see the call and lose its tags
-		const element = staticElementId()
-		if (element && !element.startsWith('slot/page:')) {
-			throw new Error(
-				`Data "${definition.name}" cannot be called in the static element "${element}". Declare it with render: 'dynamic'`,
-			)
-		}
+		refuseStaticElement(`Data "${definition.name}"`)
 		const serialized = serializeArgs(args)
 		if (isUncachedRuntime()) {
 			try {
