@@ -3,7 +3,7 @@ import { Data } from '../src/data-entrypoint.ts'
 import { defineData } from '../src/define-data.ts'
 import { hardPurge } from '../src/purge.ts'
 import { revalidateTags } from '../src/revalidate-tags.ts'
-import { Revalidator } from '../src/revalidator.ts'
+import { Revalidator, setSettle } from '../src/revalidator.ts'
 import { deserialize, serializeArgs } from '../src/serialize.ts'
 import { env, exports } from './cloudflare-workers.ts'
 import { memoryStore } from './memory-store.ts'
@@ -389,6 +389,104 @@ describe('around the time of a removal', () => {
 		later(AFTER_WINDOW)
 		const after = await load()
 		expect(after.headers.get('Cache-Control')).toContain('stale-if-error=604800')
+		expect(after.headers.has('X-Data-Removed')).toBe(false)
+	})
+})
+
+describe('a consistent source', () => {
+	const names: string[] = []
+	const object = () => (env.REVALIDATOR as ReturnType<typeof revalidator>).getByName('revalidator')
+	const cached = async (headers?: Record<string, string>) => {
+		const response = await load(headers)
+		return [response.headers.get('X-Data-State'), response.headers.get('Cache-Control')!]
+	}
+
+	beforeEach(() => {
+		setSettle(false)
+		names.length = 0
+		const real = env.REVALIDATOR as ReturnType<typeof revalidator>
+		env.REVALIDATOR = {
+			getByName: (name: string) => {
+				names.push(name)
+				return real.getByName(name)
+			},
+		}
+	})
+	afterEach(() => {
+		setSettle(30)
+	})
+
+	it('caches what was loaded after a change for its full life, without a hold', async () => {
+		await object().enqueue(['removable'])
+		later(2 * SECOND)
+		items = ['mug']
+		expect(await cached()).toEqual(['fresh', 'public, max-age=300, stale-if-error=604800'])
+		expect(names.filter((name) => name.startsWith('held:'))).toEqual([])
+		expect(object().stats().pending).toBe(1)
+	})
+
+	it.each([
+		['was running at the change', 0],
+		['took longer than the window', AFTER_WINDOW / 2],
+	])('keeps briefly what a load answers that %s', async (_, took) => {
+		const slow = await slowLoad(['tee'])
+		await object().enqueue(['removable'])
+		later(took)
+		const response = await slow.finish()
+		expect(response.headers.get('X-Data-State')).toBe('settling')
+		// Nothing corrects it once it is stored after the invalidate
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=1, stale-if-error=0')
+	})
+
+	it('counts a load started just after a change as under way, as clocks differ', async () => {
+		await object().enqueue(['removable'])
+		later(500)
+		items = ['mug']
+		expect((await cached())[0]).toBe('settling')
+		// Its answer may be the old one, so it does not replace the copy
+		down = true
+		expect(await shown(await load())).toEqual(['tee'])
+	})
+
+	it('counts everything as under way when the revalidator can not be reached', async () => {
+		lost = true
+		expect(await cached()).toEqual(['settling', 'public, max-age=15, stale-if-error=604800'])
+	})
+
+	it('keeps nothing of a load under way during a removal', async () => {
+		kv.clear()
+		const slow = await slowLoad(['tee'])
+		await purge(['item:tee'])
+		const response = await slow.finish()
+		expect(response.headers.get('Cache-Control')).toBe('no-store')
+		expect(kv.size).toBe(0)
+		down = true
+		expect(await shown(await load())).toBe(503)
+	})
+
+	it('does not serve the copy from before a removal', async () => {
+		await purge(['item:tee'])
+		down = true
+		expect(await shown(await load())).toBe(503)
+	})
+
+	it('keeps the copy of a load started after a removal', async () => {
+		await purge(['item:tee'])
+		items = ['mug']
+		await load()
+		down = true
+		expect(await shown(await load())).toEqual(['mug'])
+	})
+
+	it('does not leave a removal mark on an entry that a 304 refreshes', async () => {
+		await purge(['item:tee'])
+		const within = await load()
+		expect(within.headers.get('X-Data-State')).toBe('fresh')
+		expect(within.headers.get('Cache-Control')).toContain('stale-if-error=0')
+		expect(within.headers.has('X-Data-Removed')).toBe(true)
+		later(AFTER_WINDOW)
+		const after = await load({ 'If-None-Match': within.headers.get('ETag')! })
+		expect(after.status).toBe(200)
 		expect(after.headers.has('X-Data-Removed')).toBe(false)
 	})
 })

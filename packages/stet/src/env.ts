@@ -14,6 +14,9 @@ export const DATA_REMOVED_HEADER = 'X-Data-Removed'
 /** On every answer of App and Data. A 5xx without it: the entrypoint never ran. */
 export const RAN_HEADER = 'X-Entrypoint-Ran'
 
+/** On a refresh that `noStore()` refused. */
+export const REFUSED_HEADER = 'X-Refresh-Refused'
+
 export const neverRan = (response: Response) =>
 	response.status >= 500 && !response.headers.has(RAN_HEADER)
 
@@ -21,6 +24,15 @@ type Purgeable = {
 	fetch(input: Request | string, init?: RequestInit): Promise<Response>
 	invalidate(target: PurgeTarget): Promise<void>
 	purge(target: PurgeTarget): Promise<void>
+}
+
+export type Changes = {
+	changedAt?: number
+	resetAt: number
+	removedAt?: number
+	/** Both only for a consistent source, and not from an object of an older version. */
+	pending?: boolean
+	purgedBy?: number
 }
 
 type PackageEnv = {
@@ -34,11 +46,7 @@ type PackageEnv = {
 		getByName(name: string): {
 			enqueue(tags: string[]): Promise<void>
 			mark(tags: string[]): Promise<void>
-			changes(
-				tags: string[],
-			): Promise<
-				{ changedAt?: number; resetAt: number; removedAt?: number; settled?: boolean } | undefined
-			>
+			changes(tags: string[]): Promise<(Changes & { settled?: boolean }) | undefined>
 			repurge(tags: string[]): Promise<void>
 			accept(proposal: Proposal): Promise<{ refused?: Answer; changed: boolean; missing?: boolean }>
 			held(resetAt: number): Promise<Answer | undefined>

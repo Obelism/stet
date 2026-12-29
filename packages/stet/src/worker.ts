@@ -10,6 +10,7 @@ import {
 	isUncachedRuntime,
 	neverRan,
 	RAN_HEADER,
+	REFUSED_HEADER,
 	type AppProps,
 	type ImageProps,
 } from './env.ts'
@@ -26,7 +27,7 @@ import {
 import { IMAGE_PATH } from './image-shared.ts'
 import { decidePageHeaders, withoutVaryOnEtags } from './page-headers.ts'
 import { PurgeableEntrypoint } from './purge.ts'
-import { setPurgeBudget, settling as settlingOf, setSettle } from './revalidator.ts'
+import { setPurgeBudget, settling as settlingOf, setSettle, suspectPage } from './revalidator.ts'
 import { watchRenderErrors } from './render-errors.ts'
 import {
 	catchAllWarnings,
@@ -87,15 +88,16 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Only the cache sends this here, to refresh what it has
 			const ifNoneMatch = request.headers.get('If-None-Match')
 			// A 5xx makes the cache keep serving the good page
-			const keepCached = () =>
+			const keepCached = (extra?: Record<string, string>) =>
 				new Response('Refresh failed', {
 					status: 503,
-					headers: { 'Cache-Control': 'private, no-store', [RAN_HEADER]: '1' },
+					headers: { 'Cache-Control': 'private, no-store', [RAN_HEADER]: '1', ...extra },
 				})
 
 			const current = createCollector()
 			let response: Response
 			let body: ArrayBuffer | null
+			const startedAt = Date.now()
 			try {
 				// Buffered: only a finished render can be judged cacheable
 				;[response, body] = await collector.run(current, async () => {
@@ -112,6 +114,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			if (ifNoneMatch && (current.renderError || response.status >= 500)) {
 				return keepCached()
 			}
+			if (ifNoneMatch && current.noStore) {
+				console.info({ message: 'page refresh refused by noStore()' })
+				return keepCached({ [REFUSED_HEADER]: '1' })
+			}
 
 			const headers = new Headers(response.headers)
 			headers.delete('Cache-Tag')
@@ -125,7 +131,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Asked after the render, so a change during it is seen
 			// Also asked for a degraded render, which may be built from what was just removed
 			const asked = current.settling ? undefined : (await settlingOf(tags)).window
-			const settling = current.settling || (!current.degraded && !!asked)
+			const settling = current.settling || (!current.degraded && suspectPage(asked, startedAt))
 			const removed = current.removed || !!asked?.resetAt
 			const outcome = {
 				status: intentStatus ?? response.status,
@@ -136,12 +142,20 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				degraded: current.degraded,
 				settling,
 				removed,
+				noStore: current.noStore,
+				cacheFor: current.cacheFor,
 			}
 			const decided = decidePageHeaders(outcome, page.policy)
 			const cacheable = 'Cloudflare-CDN-Cache-Control' in decided
 			if (!cacheable) {
 				const { tags: _, ...reasons } = outcome
-				console.warn({ message: 'page not cached', ...reasons, tags: tags.length })
+				// Nothing is wrong when the app asked for it
+				const intended =
+					current.noStore &&
+					'Cloudflare-CDN-Cache-Control' in
+						decidePageHeaders({ ...outcome, noStore: false }, page.policy)
+				const log = intended ? console.info : console.warn
+				log({ message: 'page not cached', ...reasons, tags: tags.length })
 			}
 			for (const [name, value] of Object.entries(decided)) {
 				headers.set(name, value)
@@ -172,7 +186,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 	}
 
 	/** `undefined` when the App entrypoint did not run or broke. */
-	async function cached(request: Request) {
+	async function cached(request: Request, original: Request) {
 		const props = { version: env.VERSION.id, host: new URL(request.url).host }
 		try {
 			const response = await entrypoints.App({ props }).fetch(request)
@@ -180,6 +194,14 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				console.warn({ message: 'page entrypoint did not run', status: response.status })
 				await response.body?.cancel()
 				return
+			}
+			// Here only when the cache has nothing left to serve instead
+			if (response.headers.has(REFUSED_HEADER)) {
+				await response.body?.cancel()
+				const own = await waku.fetch(original, env)
+				const uncached = new Response(own.body, own)
+				uncached.headers.set('Cache-Control', 'private, no-store')
+				return uncached
 			}
 			const visible = new Response(response.body, response)
 			visible.headers.delete(RAN_HEADER)
@@ -232,7 +254,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		if (shouldBypass?.(request)) {
 			return (await liveFile(request)) ?? waku.fetch(request, env)
 		}
-		const response = page ? await cached(page.request) : await staticFile(request)
+		const response = page ? await cached(page.request, request) : await staticFile(request)
 		return response ?? waku.fetch(request, env)
 	}
 
