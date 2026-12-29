@@ -23,6 +23,15 @@ type Purgeable = {
 	purge(target: PurgeTarget): Promise<void>
 }
 
+export type Changes = {
+	changedAt?: number
+	resetAt: number
+	removedAt?: number
+	/** Both only for a consistent source, and not from an object of an older version. */
+	pending?: boolean
+	purgedBy?: number
+}
+
 type PackageEnv = {
 	VERSION: { id: string }
 	DATA_FALLBACK: {
@@ -34,11 +43,7 @@ type PackageEnv = {
 		getByName(name: string): {
 			enqueue(tags: string[]): Promise<void>
 			mark(tags: string[]): Promise<void>
-			changes(
-				tags: string[],
-			): Promise<
-				{ changedAt?: number; resetAt: number; removedAt?: number; settled?: boolean } | undefined
-			>
+			changes(tags: string[]): Promise<(Changes & { settled?: boolean }) | undefined>
 			repurge(tags: string[]): Promise<void>
 			accept(proposal: Proposal): Promise<{ refused?: Answer; changed: boolean; missing?: boolean }>
 			held(resetAt: number): Promise<Answer | undefined>

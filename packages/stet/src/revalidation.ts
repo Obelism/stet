@@ -27,6 +27,8 @@ export type Effects = {
 	sleep: (ms: number) => Promise<unknown>
 	/** The settle window. */
 	windowMs: number
+	/** `settle: false`: when a flush ended is recorded too. */
+	consistent: boolean
 	invalidate: (target: PurgeTarget) => Promise<unknown>
 	purge: (target: PurgeTarget) => Promise<unknown>
 }
@@ -45,6 +47,8 @@ const againKey = (tag: string) => `again:${tag.toLowerCase()}`
 const EVERYTHING_KEY = 'everything-changed'
 const flushedKey = (tag: string) => `flushed:${tag.toLowerCase()}`
 const EVERYTHING_FLUSHED_KEY = 'everything-flushed'
+const overKey = (tag: string) => `over:${tag.toLowerCase()}`
+const EVERYTHING_OVER_KEY = 'everything-over'
 const REMOVED_BEFORE_KEY = 'removed-before'
 
 /** Seconds a fallback copy of data lives. */
@@ -60,7 +64,7 @@ const SWEEP_EVERY_MS = 86_400_000
 
 /** Puts the time for each key, and forgets what left the window. */
 function record(store: Store, keys: string[], now: number, windowMs: number) {
-	for (const prefix of ['changed:', 'again:', 'flushed:']) {
+	for (const prefix of ['changed:', 'again:', 'flushed:', 'over:']) {
 		for (const [key, at] of Array.from(store.list<number>({ prefix }))) {
 			if (at <= now - windowMs) {
 				store.delete(key)
@@ -122,21 +126,40 @@ const removalKeys = (tags: string[]) => [REMOVED_BEFORE_KEY, ...tags.map(purgedK
 export const lastRemoval = (store: Store, tags: string[]) =>
 	Math.max(0, ...removalKeys(tags).flatMap((key) => store.get<number>(key) ?? []))
 
+function latest(store: Store, keys: string[], now: number, windowMs: number) {
+	const times = keys.flatMap((key) => store.get<number>(key) ?? [])
+	const within = times.filter((at) => at > now - windowMs)
+	return within.length ? Math.max(...within) : undefined
+}
+
+/**
+ * `pending` while a change to any of the tags waits for its purge, however long.
+ * Until `purgedBy` the last purge may not have reached everything.
+ */
+export function purging(store: Store, tags: string[], now: number, windowMs: number) {
+	const wanted = new Set(tags.map((tag) => tag.toLowerCase()))
+	const rows = pendingRows(store).filter((row) => !row.again)
+	const flushedAt = latest(store, [EVERYTHING_FLUSHED_KEY, ...tags.map(flushedKey)], now, windowMs)
+	const overAt = latest(store, [EVERYTHING_OVER_KEY, ...tags.map(overKey)], now, windowMs)
+	return {
+		pending:
+			rows.length > EVERYTHING_ABOVE || rows.some((row) => wanted.has(row.tag.toLowerCase())),
+		// The calls can take longer than the delay between them
+		purgedBy: Math.max(flushedAt === undefined ? 0 : flushedAt + FLUSH_DELAY_MS, overAt ?? 0),
+	}
+}
+
 /**
  * Set while any of the tags changed or was flushed within the window. `changedAt`
  * is when it changed, and is left out when only a late flush is recent.
  */
 export function changes(store: Store, tags: string[], now: number, windowMs: number) {
-	const latest = (keys: string[]) => {
-		const times = keys.flatMap((key) => store.get<number>(key) ?? [])
-		const within = times.filter((at) => at > now - windowMs)
-		return within.length ? Math.max(...within) : undefined
-	}
-	const changedAt = latest([EVERYTHING_KEY, ...tags.map(changedKey)])
-	const flushedAt = latest([EVERYTHING_FLUSHED_KEY, ...tags.map(flushedKey)])
+	const within = (keys: string[]) => latest(store, keys, now, windowMs)
+	const changedAt = within([EVERYTHING_KEY, ...tags.map(changedKey)])
+	const flushedAt = within([EVERYTHING_FLUSHED_KEY, ...tags.map(flushedKey)])
 	return changedAt === undefined && flushedAt === undefined
 		? undefined
-		: { changedAt, resetAt: latest(removalKeys(tags)) ?? 0 }
+		: { changedAt, resetAt: within(removalKeys(tags)) ?? 0 }
 }
 
 /**
@@ -208,6 +231,10 @@ export async function flushTags(store: Store, effects: Effects) {
 			await effects.sleep(FLUSH_DELAY_MS)
 			spend()
 			await effects.purge(plan.everything ? target : changed)
+			if (effects.consistent) {
+				const over = plan.everything ? [EVERYTHING_OVER_KEY] : []
+				record(store, [...over, ...changed.map(overKey)], effects.now(), effects.windowMs)
+			}
 		}
 	} catch (error) {
 		const failures = (store.get<number>('failures') ?? 0) + 1

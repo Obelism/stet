@@ -160,6 +160,10 @@ With the default budget, one new tag per publish:
 | 10, 3 s apart  | 8     | 8                                | 11 s                            |
 | 10, 15 s apart | 18    | 18                               | 26 s, 41 s when visited         |
 
+The second column is higher for a few publishes because a changed answer is
+invalidated once more while it settles. With [`settle: false`](#a-source-that-never-answers-old)
+visits add no calls.
+
 Cloudflare limits purge and invalidate calls to 5 a minute with a burst of 25,
 for the whole account and the same on every plan. The `Revalidator` keeps its own
 token bucket (12, refilled by 2.5 a minute), which is per app, so two apps with
@@ -356,6 +360,35 @@ product that may not exist, a list-wide tag such as `products-index` for a list
 that a new item can join. The tags of the previous answer for the same
 arguments count too, from the KV copy, which is only a help: KV is eventually
 consistent and `null` results are not kept.
+
+#### A source that never answers old
+
+With `settle: false` in `defineStet`, the source is trusted to answer with the
+new value from the moment it has changed. That saves:
+
+- the window: a result loaded after the change is cached for its full `maxAge`,
+  and pages get their own policy again once the purge is over,
+- the hold objects,
+- the second invalidate.
+
+What stays is protection against work that was already running:
+
+- A result is cached for 1 second when its `load` started before the change, or
+  within a second after it, as clocks differ.
+- A page is cached for 1 second while a change to one of its tags waits for its
+  purge. So is one that read such a result, or whose render started before the
+  purge was over.
+- For 30 seconds after a `hardPurge`, its pages are cached for 1 second too.
+- When the `Revalidator` can not be reached, both are cached as while settling.
+- `hardPurge` and the doubt about one `null` work as above.
+
+Work that was running at the change and takes over 30 seconds is not recognised.
+A page built from a fallback copy, as the source failed, stays at 15 seconds.
+
+There is no hold and no settling after the change. If the source, or a CDN or
+read replica in front of it, does answer old once after the change, that answer
+is cached for its full `maxAge`. So use `settle: false` only when reads go to the
+source of truth.
 
 ## When an entrypoint does not run
 

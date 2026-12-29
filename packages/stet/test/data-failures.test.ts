@@ -4,6 +4,7 @@ import { Data } from '../src/data-entrypoint.ts'
 import { accept, peek, type Proposal } from '../src/hold.ts'
 import type { Store } from '../src/revalidation.ts'
 import { memoryStore } from './memory-store.ts'
+import { setSettle } from '../src/revalidator.ts'
 import { defineData } from '../src/define-data.ts'
 import { deserialize, serialize, serializeArgs } from '../src/serialize.ts'
 import { env, exports } from './cloudflare-workers.ts'
@@ -338,7 +339,7 @@ describe('Data entrypoint holding what it served', () => {
 					if (unreachable) {
 						throw new Error('lost')
 					}
-					return settled ? undefined : { changedAt, resetAt }
+					return settled ? undefined : { changedAt, resetAt, ...flushes }
 				},
 				accept: hold,
 				held: async (at: number) => peek(store, at, Date.now()),
@@ -346,7 +347,9 @@ describe('Data entrypoint holding what it served', () => {
 			}),
 		}
 		settled = true
+		flushes = {}
 	})
+	let flushes: { pending?: boolean; purgedBy?: number } = {}
 	let settled = true
 	let resetAt = 0
 	let unreachable = false
@@ -533,5 +536,44 @@ describe('Data entrypoint holding what it served', () => {
 		await load()
 		await load()
 		expect(hold.mock.calls.map(([proposal]) => !!proposal.before)).toEqual([false, true, false])
+	})
+
+	describe('of a consistent source', () => {
+		beforeEach(() => {
+			setSettle(false)
+			flushes = { pending: true, purgedBy: 0 }
+		})
+		afterEach(() => {
+			setSettle(30)
+		})
+
+		it('does not take one null, without a hold', async () => {
+			await change(item('a', 1))
+			script.push(
+				() => null,
+				() => [item('a', 1)],
+			)
+			expect(await prices(await load())).toEqual([1])
+			expect(loads).toBe(3)
+			expect(hold).not.toHaveBeenCalled()
+		})
+
+		it('takes a null that a second load says too', async () => {
+			await change(item('a', 1))
+			source = null
+			expect(deserialize(await (await load()).text())).toBeNull()
+			expect(loads).toBe(3)
+			expect(hold).not.toHaveBeenCalled()
+			expect(repurge).not.toHaveBeenCalled()
+		})
+
+		it('counts an answer of an older object as settling', async () => {
+			await change(item('a', 1))
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5000 })
+			expect((await load()).headers.get('X-Data-State')).toBe('fresh')
+			flushes = {}
+			expect((await load()).headers.get('X-Data-State')).toBe('settling')
+			vi.useRealTimers()
+		})
 	})
 })

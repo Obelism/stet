@@ -8,8 +8,9 @@ import {
 	markChanged,
 	markPurged,
 	notBefore,
+	purging,
 } from '../src/revalidation.ts'
-import { setSettle, settleSeconds } from '../src/revalidator.ts'
+import { consistentSource, setSettle, settleSeconds } from '../src/revalidator.ts'
 import {
 	backoff,
 	CALLS_PER_FLUSH,
@@ -72,6 +73,7 @@ function harness() {
 	const effects = {
 		budget: DEFAULT_PURGE_BUDGET,
 		windowMs: WINDOW,
+		consistent: true,
 		now: () => clock.now,
 		sleep: async (ms: number) => {
 			clock.now += ms
@@ -441,6 +443,20 @@ describe('the gap between flushes', () => {
 	})
 })
 
+describe('the end of a flush', () => {
+	it('is only stored for a consistent source', async () => {
+		const ends = async (consistent: boolean) => {
+			const run = harness()
+			run.effects.consistent = consistent
+			run.enqueue('a')
+			await run.flushAt(1000)
+			return [...run.store.list({ prefix: 'over:' })].length
+		}
+		expect(await ends(true)).toBe(1)
+		expect(await ends(false)).toBe(0)
+	})
+})
+
 describe('the settle window', () => {
 	it('starts when a tag is enqueued, before its flush, whatever the case', () => {
 		const { enqueue, changed, clock } = harness()
@@ -507,6 +523,7 @@ describe('the minimum settle window', () => {
 	it.each([0, 1, 9])('is 10s when %ss is asked', (seconds) => {
 		setSettle(seconds)
 		expect(settleSeconds()).toBe(10)
+		expect(consistentSource()).toBe(false)
 		setSettle(30)
 	})
 })
@@ -636,5 +653,70 @@ describe('a removal', () => {
 		markPurged(store, ['a'], 3000, WINDOW)
 		expect(changes(store, ['a'], 4000, WINDOW)).toEqual({ changedAt: 3000, resetAt: 3000 })
 		expect(changes(store, ['a'], 3000 + WINDOW, WINDOW)).toBeUndefined()
+	})
+})
+
+describe('a purge that is not over', () => {
+	const state = ({ store, clock }: ReturnType<typeof harness>, ...tags: string[]) =>
+		purging(store, tags, clock.now, WINDOW)
+
+	it('is pending from the change, and after its flush lasts a second more', async () => {
+		const run = harness()
+		run.enqueue('product:Tee')
+		expect(state(run, 'PRODUCT:tee')).toEqual({ pending: true, purgedBy: 0 })
+		expect(state(run, 'other')).toEqual({ pending: false, purgedBy: 0 })
+		await run.flushAt(1000)
+		expect(state(run, 'product:tee')).toEqual({ pending: false, purgedBy: 2000 })
+	})
+
+	it('counts from the end of calls that took long', async () => {
+		const run = harness()
+		run.effects.invalidate.mockImplementationOnce(async () => void (run.clock.now += 5000))
+		run.enqueue('a')
+		await run.flushAt(1000)
+		expect(state(run, 'a').purgedBy).toBe(7000)
+	})
+
+	it('is pending again for a change during the flush, and one that waits for the gap', async () => {
+		const run = harness()
+		run.enqueue('a', 'b')
+		run.effects.invalidate.mockImplementationOnce(async () => {
+			expect(state(run, 'a').pending).toBe(true)
+			run.enqueue('a')
+		})
+		await run.flushAt(1000)
+		expect(state(run, 'a').pending).toBe(true)
+		expect(state(run, 'b').pending).toBe(false)
+		await run.flushAt(11_000)
+		run.clock.now = 13_000
+		run.enqueue('b')
+		expect(state(run, 'b')).toEqual({ pending: true, purgedBy: 2000 })
+		expect(state(run, 'a').pending).toBe(false)
+	})
+
+	it('stays pending past the window, and while calls fail', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		const run = harness()
+		run.effects.purge.mockRejectedValueOnce(new Error('rate limited'))
+		run.enqueue('a')
+		await run.flushAt(1000)
+		run.clock.now = 2 * WINDOW
+		expect(state(run, 'a').pending).toBe(true)
+	})
+
+	it('is not a second purge', async () => {
+		const run = harness()
+		run.enqueue('a')
+		await run.flushAt(1000)
+		enqueueAgain(run.store, ['a'], run.clock.now, WINDOW)
+		expect(state(run, 'a').pending).toBe(false)
+	})
+
+	it('counts for every tag while everything waits', async () => {
+		const run = harness()
+		run.enqueue(...rows(501).map(({ tag }) => tag))
+		expect(state(run, 'unrelated').pending).toBe(true)
+		await run.flushAt(1000)
+		expect(state(run, 'unrelated')).toEqual({ pending: false, purgedBy: 2000 })
 	})
 })

@@ -25,7 +25,7 @@ import {
 import { IMAGE_PATH } from './image-shared.ts'
 import { decidePageHeaders, withoutVaryOnEtags } from './page-headers.ts'
 import { PurgeableEntrypoint } from './purge.ts'
-import { setPurgeBudget, settling as settlingOf, setSettle } from './revalidator.ts'
+import { setPurgeBudget, settling as settlingOf, setSettle, suspectPage } from './revalidator.ts'
 import { watchRenderErrors } from './render-errors.ts'
 import {
 	catchAllWarnings,
@@ -94,6 +94,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			const current = createCollector()
 			let response: Response
 			let body: ArrayBuffer | null
+			const startedAt = Date.now()
 			try {
 				// Buffered: only a finished render can be judged cacheable
 				;[response, body] = await collector.run(current, async () => {
@@ -123,7 +124,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Asked after the render, so a change during it is seen
 			// Also asked for a degraded render, which may be built from what was just removed
 			const asked = current.settling ? undefined : (await settlingOf(tags)).window
-			const settling = current.settling || (!current.degraded && !!asked)
+			const settling = current.settling || (!current.degraded && suspectPage(asked, startedAt))
 			const removed = current.removed || !!asked?.resetAt
 			const outcome = {
 				status: intentStatus ?? response.status,

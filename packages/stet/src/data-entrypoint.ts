@@ -12,11 +12,19 @@ import {
 import { PurgeableEntrypoint } from './purge.ts'
 import type { Answer } from './hold.ts'
 import { FALLBACK_TTL } from './revalidation.ts'
-import { heldAnswer, holdAnswer, repurge, settleSeconds, settling } from './revalidator.ts'
+import {
+	consistentSource,
+	heldAnswer,
+	holdAnswer,
+	repurge,
+	settleSeconds,
+	settling,
+	suspectData,
+} from './revalidator.ts'
 import { deserialize, matchesEtag, serialize, sha256 } from './serialize.ts'
 import { fittingTags } from './tags.ts'
 
-// Of a result that is likely wrong: a fallback, or one read while settling
+// Of a result that is likely wrong: a fallback, or a suspect one
 const SHORT_MAX_AGE = 15
 const REWRITE_AFTER_MS = 86_400_000
 const KV_MIN_TTL = 60
@@ -134,8 +142,9 @@ const headersFor = (
 	'Content-Type': 'application/json',
 	'Cache-Control': `public, max-age=${state === 'fresh' ? definition.maxAge : Math.min(definition.maxAge, SHORT_MAX_AGE)}, stale-if-error=${removed ? 0 : definition.staleIfError}`,
 	...(removed && { [DATA_REMOVED_HEADER]: '1' }),
-	// A 304 only updates `Cache-Control`, so each state needs an ETag of its own
-	ETag: `"${state}-${etag.slice(1)}`,
+	// A 304 only updates `Cache-Control`, so each state needs an ETag of its own,
+	// as does a fresh one that says it was removed
+	ETag: `"${state}-${removed && state === 'fresh' ? 'removed-' : ''}${etag.slice(1)}`,
 	[RAN_HEADER]: '1',
 	[DATA_STATE_HEADER]: state,
 	// Cache-Tag is stripped from hits, the caller needs the tags
@@ -226,10 +235,12 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 		const earlier = tagsOf(previous) ?? []
 		const known = [...new Set([...tags, ...earlier])]
 		const { window, removedAt } = await settling(known)
+		const consistent = consistentSource()
+		const suspect = suspectData(window, startedAt)
 		// A removal during the load: the answer may be what was removed
 		const outdated = removedAt >= startedAt
-		let consulted = !window?.unavailable
-		if (!outdated && window?.changedAt !== undefined) {
+		let consulted = consistent ? !suspect : !window?.unavailable
+		if (!consistent && !outdated && window?.changedAt !== undefined) {
 			const outcome = await holdAnswer(key, {
 				answer,
 				before:
@@ -246,8 +257,8 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 		const all = [...new Set([...known, ...answer.tags])]
 		const related = window && all.length > answer.tags.length ? all : undefined
 		// Read soon after a removal, a lagging source may still have what was removed
-		const tooSoon = removedAt >= startedAt - settleSeconds() * 1000
-		// Without the hold the answer may be old, so it does not replace a copy
+		const tooSoon = removedAt >= startedAt - (consistent ? 0 : settleSeconds() * 1000)
+		// An answer that may be old does not replace a copy
 		if (answer.id !== 'null' ? !tooSoon && (consulted || !previous) : !outdated && consulted) {
 			waitUntil(
 				answer.id === 'null'
@@ -263,11 +274,15 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 		const headers = headersFor(
 			definition,
 			answer,
-			window || outdated ? 'settling' : 'fresh',
+			suspect || outdated ? 'settling' : 'fresh',
 			outdated || !!window?.resetAt,
 		)
 		if (outdated) {
 			return new Response(answer.body, { headers: { ...headers, 'Cache-Control': 'no-store' } })
+		}
+		// Stored after the invalidate, no hold and no second one would correct it
+		if (consistent && suspect && !window?.unavailable) {
+			headers['Cache-Control'] = 'public, max-age=1, stale-if-error=0'
 		}
 		if (matchesEtag(ifNoneMatch, headers.ETag)) {
 			return new Response(null, { status: 304, headers })
