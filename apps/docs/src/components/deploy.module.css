@@ -353,8 +353,12 @@
 .one s,
 .one span,
 .two {
-	animation: 10s cubic-bezier(0.65, 0, 0.35, 1) infinite backwards;
+	/* Not the shorthand: without a name, the build's minifier makes it `none` */
+	animation-duration: 10s;
+	animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
 	animation-delay: calc(var(--i, 0) * 150ms);
+	animation-iteration-count: infinite;
+	animation-fill-mode: backwards;
 }
 
 .card {
