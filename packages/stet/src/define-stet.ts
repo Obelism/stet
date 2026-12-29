@@ -12,8 +12,17 @@ export type StetOptions = {
 	 * their own.
 	 */
 	pages?: PagePolicies
-	/** Renders without the cache, for draft mode and previews. */
-	bypass?: (request: Request) => boolean
+	/**
+	 * Which requests skip the cache: draft mode, previews, signed-in visitors. The
+	 * request reaches the app as it came and the answer is not stored.
+	 *
+	 * A function, or lists: a request skips the cache when it has a cookie with
+	 * one of these names, or its `Accept` names one of these media types with a q
+	 * above 0. Names match exactly, wildcards never do. Types that browsers ask every
+	 * page with, such as `text/html`, are refused. For both lists and code, write the
+	 * function.
+	 */
+	bypass?: ((request: Request) => boolean) | { cookies?: string[]; accept?: string[] }
 	/**
 	 * Runs for every request that reaches the Worker, before the cache. Read the
 	 * body only when answering.

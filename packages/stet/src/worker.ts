@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { declared, files, srcDir, isStatic } from 'virtual:stet/pages'
+import { bypassMatcher } from './bypass.ts'
 import { collector, createCollector } from './context.ts'
 import type { StetOptions } from './define-stet.ts'
 import { markStarted, setStatic } from './define-data.ts'
@@ -58,6 +59,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 	setStatic(isStatic)
 	const { waku } = options
 	const pages = pageRoutes(files, declared, options.pages)
+	const shouldBypass = bypassMatcher(options.bypass)
 	// In `waku dev` and the build, not in production's logs
 	if (isUncachedRuntime()) {
 		for (const warning of [
@@ -247,9 +249,9 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		const page = toPageRequest(request, pages)
 		if (isUncachedRuntime()) {
 			// Rebuilt without a cache too, so a page reads what it would when deployed
-			return waku.fetch(page && !options.bypass?.(request) ? page.request : request, env)
+			return waku.fetch(page && !shouldBypass?.(request) ? page.request : request, env)
 		}
-		if (options.bypass?.(request)) {
+		if (shouldBypass?.(request)) {
 			return (await liveFile(request)) ?? waku.fetch(request, env)
 		}
 		const response = page ? await cached(page.request, request) : await staticFile(request)

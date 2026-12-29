@@ -348,6 +348,10 @@ export function toPageRequest(
 	}
 	const url = new URL(request.url)
 	const isRsc = url.pathname.startsWith('/RSC/')
+	// The app may redirect it. `hasPolicy` still counts it: it is never a file
+	if (!isRsc && url.pathname.length > 1 && url.pathname.endsWith('/')) {
+		return null
+	}
 	const found = requestPolicy(url, pages)
 	if (!found) {
 		return null

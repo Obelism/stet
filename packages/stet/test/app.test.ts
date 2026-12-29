@@ -107,6 +107,19 @@ describe('App', () => {
 		expect(response.headers.get('Cache-Control')).toBe('private, no-store')
 	})
 
+	it.each<[string, Record<string, string>]>([
+		['a miss', {}],
+		['a refresh', { 'If-None-Match': '*' }],
+	])('keeps a cookie set on %s out of the cache', async (_, headers) => {
+		render = () => new Response('one', { headers: { 'Set-Cookie': 'session=new' } })
+		const response = await call(headers)
+		expect([response.status, await response.text()]).toEqual([200, 'one'])
+		expect(response.headers.getSetCookie()).toEqual(['session=new'])
+		expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
+		expect(response.headers.get('ETag')).toBeNull()
+	})
+
 	it('still shows a broken first render, uncached', async () => {
 		render = failing
 		const response = await call()

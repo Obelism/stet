@@ -124,6 +124,48 @@ the list carries its tag, so this renders them all again. A made-up path still
 makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 [Security](#security).
 
+### What runs when
+
+| The answer comes from    | `onRequest` and `bypass` run | Middleware and the render run | They see cookies and `Authorization` | `Cache-Control` to the visitor |
+| ------------------------ | ---------------------------- | ----------------------------- | ------------------------------------ | ------------------------------ |
+| The cache (hit)          | yes                          | no                            |                                      | Stet's                         |
+| A render to cache (miss) | yes                          | yes                           | no                                   | Stet's                         |
+| A bypass                 | yes                          | yes                           | yes                                  | the app's own                  |
+| A route without a policy | yes                          | yes                           | yes                                  | the app's own                  |
+| A file from the build    | only with `run_worker_first` | no                            |                                      | the assets'                    |
+
+- When the cache refreshes a page in the background, middleware and the render run
+  as on a miss, and nobody gets the answer.
+- Stet's `Cache-Control` is `public, max-age=0, must-revalidate`, or
+  `private, no-store` for a page that can't be stored, such as one with a
+  `Set-Cookie`. An answer that gets a cookie from `onRequest` is made `private`,
+  and the page itself stays cached.
+- A bypass or a route without a policy is never stored by Stet.
+- With `run_worker_first`, a bypass renders a prerendered page live too.
+
+Middleware does not run on a hit, and on a miss or refresh it sees no cookies.
+So decide in `onRequest` what every visit needs, such as a cookie for an A/B
+test or a redirect. Use `bypass` for what has to reach the app: draft mode, a
+signed-in visitor, another format asked for with `Accept`.
+
+```ts
+export default defineStet({
+	bypass: { cookies: ['session'], accept: ['text/markdown'] },
+})
+```
+
+Cookie names match exactly. List every name, as a library may add a prefix or a
+number, such as `__Secure-session` or `session.0`.
+
+Middleware can only renew a session when the session cookie is in `bypass`. A
+page rendered at build time also needs `run_worker_first`. Middleware that sets a
+cookie on every request without one keeps a page out of the cache, so set such a
+cookie in `onRequest`.
+
+A path with a trailing slash, other than `/`, is not a cached page. It reaches
+the app as it came, so the app can redirect it. Waku itself does not: it renders
+`/about/` as `/about`, on every visit. Redirect in `onRequest` or middleware.
+
 ### A render that is not cached
 
 `noStore()` keeps a render out of the cache. Use it when a page shows built-in

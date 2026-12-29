@@ -7,6 +7,7 @@ import {
 	matchPage,
 	pageRoutes,
 	parseRouteRscPathname,
+	hasPolicy,
 	toPageRequest,
 } from '../src/routes.ts'
 
@@ -146,7 +147,7 @@ describe('toPageRequest', () => {
 		expect(request('/collections/a?utm_source=x&sort=price&page=2')?.url).toBe(
 			'https://shop.test/collections/a?page=2&sort=price',
 		)
-		expect(request('/products/tee/?utm_source=x')?.url).toBe('https://shop.test/products/tee')
+		expect(request('/products/tee?utm_source=x')?.url).toBe('https://shop.test/products/tee')
 	})
 	it('filters the query inside an RSC request', () => {
 		const query = encodeURIComponent('utm=1&sort=price&page=2')
@@ -179,6 +180,8 @@ describe('toPageRequest', () => {
 		expect(request('/account')).toBeUndefined()
 		expect(request('/RSC/S/clock.txt')).toBeUndefined()
 		expect(request('/products/tee/index.html')).toBeUndefined()
+		expect(request('/products/tee/')).toBeUndefined()
+		expect(request('/products/tee/?utm_source=x')).toBeUndefined()
 	})
 })
 
@@ -203,7 +206,6 @@ describe('a catch-all policy', () => {
 	it.each([
 		['/', '/'],
 		['/about', '/about'],
-		['/about/', '/about'],
 		['/caf%C3%A9', '/café'],
 		['/a%20b', '/a b'],
 		['/RSC/R/_root.txt', '/'],
@@ -212,6 +214,11 @@ describe('a catch-all policy', () => {
 		seen.length = 0
 		expect(to(path)).not.toBeNull()
 		expect(seen).toEqual([decoded])
+	})
+
+	it('has no cached page with a trailing slash, but still a policy', () => {
+		expect(to('/about/')).toBeNull()
+		expect(hasPolicy(new Request('https://shop.test/about/'), covered)).toBe(true)
 	})
 
 	it.each([
