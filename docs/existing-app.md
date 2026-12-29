@@ -2,6 +2,7 @@
 
 This is for a Waku app that runs, or is going to run, on Cloudflare Workers.
 You can add Stet without caching anything, and then turn on one page at a time.
+For a worked example with tests, see [`apps/existing`](../apps/existing).
 
 Stet works with one Waku version, `1.0.0-rc.8`, and needs React 19.3.
 
@@ -28,7 +29,8 @@ A build with a binding that only exists remotely, such as `AI`, connects to
 Cloudflare. Without a login it fails. Use `stet({ remoteBindings: false })` to
 stop that, for the build and for `waku dev`. A call to such a binding then fails
 with `Binding AI needs to be run remotely`, so a static page can't use it.
-`wrangler dev` does not read this option: run `wrangler dev --local`.
+`wrangler dev` does not read this option: run `wrangler dev --local`. The build
+still warns that AI bindings always access remote resources. You can ignore that.
 
 ## 2. Change the Wrangler config
 
@@ -152,6 +154,10 @@ Later, `bypass` can say who skips the cache, such as signed-in visitors:
 ```ts
 bypass: { cookies: ['session'], accept: ['text/markdown'] }
 ```
+
+Those visitors still get cached data from `defineData`. For a draft, or content
+of one visitor, call your source directly instead. What `defineData` loads is
+cached, and served to every request that asks with the same argument.
 
 ## 5. Turn on one page at a time
 

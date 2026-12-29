@@ -1,0 +1,13 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "stet-existing",
+	// What Waku wrote when the app was new. It does nothing with Stet
+	"main": "./src/waku.server",
+	"compatibility_date": "2026-12-26",
+	"ai": { "binding": "AI" },
+	"secrets": { "required": ["PUBLISH_TOKEN"] },
+	"exports": {
+		"RateLimiter": { "type": "durable-object", "storage": "sqlite" },
+		"Revalidator": { "type": "durable-object", "storage": "sqlite" },
+	},
+}
