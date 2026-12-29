@@ -28,6 +28,24 @@ gateway calling a cached `Data` entrypoint through `ctx.exports`, with
 - A page rendered from `STALE` data must get a short TTL, or it keeps the old
   value for its own full TTL.
 
+## A refresh that fails
+
+Measured 2026-12-29 on `workers.dev`: a cached entrypoint answering `max-age=5`,
+which after 8 seconds throws or answers `500` or `503`, asked for up to 8
+minutes.
+
+| `stale-if-error` | What is served                                          |
+| ---------------- | ------------------------------------------------------- |
+| left out         | The old response (`STALE`), for as long as it was asked |
+| `0`              | The error, from the first request after `max-age`       |
+| `30`             | The old response for 30s after `max-age`, then error    |
+
+The same for all three failures, with the directive in
+`Cloudflare-CDN-Cache-Control` or `Cache-Control`. With
+`stale-while-revalidate` the old response is served within its window
+(`UPDATING`) and the table applies after it. So a lifetime that must end on
+errors says `stale-if-error=0`.
+
 ## Eventually consistent sources: Shopify's Storefront API
 
 Measured with a store on 2026-12-27. After publishing or unpublishing a product,
