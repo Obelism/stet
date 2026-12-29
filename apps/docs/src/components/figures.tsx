@@ -4,9 +4,9 @@ import styles from './figures.module.css'
 
 const REQUESTS = 34
 
-/** The requests that render a page, by position: on a wide chart, and on a narrow one of 17. */
+/** The bars that render a page, by position: on a wide chart, and on a narrow one of 17. */
 const KINDS = [
-	{ name: 'Static', detail: 'Built when you deploy', wide: [], narrow: [] },
+	{ name: 'Static', detail: 'Built when you deploy', wide: [0, 17], narrow: [0, 17] },
 	{ name: 'Cached', detail: 'Rendered, then kept', wide: [0, 8, 17, 26], narrow: [0, 4, 17, 22] },
 	{ name: 'Dynamic', detail: 'Rendered every time' },
 ]
@@ -16,7 +16,7 @@ function Pages() {
 		<div
 			className={styles.pages}
 			role="img"
-			aria-label="Requests before and after you deploy version 2. A static page is built before any request, a cached page renders now and then, a dynamic page on every request."
+			aria-label="Requests before and after you deploy version 2. A static page renders once per deploy, a cached page renders now and then, a dynamic page on every request."
 		>
 			<p className={styles.legend}>
 				<span>Rendered</span>
