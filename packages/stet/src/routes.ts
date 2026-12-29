@@ -193,10 +193,18 @@ export function overlapWarnings(
 	)
 }
 
-/** One warning for each root catch-all whose policy has no `match`. */
+/** Whether nothing in the path is fixed. */
+function matchesAnything(spec: Segment[]) {
+	const at = spec.findIndex((segment) => segment.type === 'catchAll')
+	const isOpen = (segment: Segment) =>
+		segment.type === 'param' && !segment.prefix && !segment.suffix
+	return at !== -1 && spec.slice(0, at).every(isOpen)
+}
+
+/** One warning for each catch-all that matches anything and whose policy has no `match`. */
 export function catchAllWarnings(srcDir: string, routes: PageRoute[]) {
 	const paths = routes.flatMap(({ path, spec, policy }) =>
-		spec[0]?.type === 'catchAll' && policy && !policy.match ? [path] : [],
+		matchesAnything(spec) && policy && !policy.match ? [path] : [],
 	)
 	return [...new Set(paths)].map(
 		(path) =>
@@ -241,7 +249,7 @@ function matches(spec: Segment[], parts: string[]) {
 // and each spelling would be a cache entry of its own
 const NEEDLESS_ESCAPE = /%(?:2[de]|3\d|[46][1-9a-f]|[57][\da]|5f|7e)/i
 const HIDDEN_SEPARATOR = /%2f|%5c/i
-const WELL_KNOWN = /^\/\.well-known(?:\/|%2[Ff]|$)/
+const WELL_KNOWN = /^\/\.well-known(?:\/|%2f|%5c|$)/i
 
 function decode(path: string) {
 	try {

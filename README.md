@@ -84,7 +84,7 @@ export default defineStet({
 		'/[...slugs]': {
 			maxAge: 300,
 			swr: 3600,
-			// Only what looks like a page
+			// Only what looks like a page. Leave out moved pages that middleware redirects
 			match: (path) => /^(\/[a-z0-9-]*)+$/.test(path) && !/^\/(api|oauth)(\/|$)/.test(path),
 		},
 	},
@@ -93,10 +93,11 @@ export default defineStet({
 
 A catch-all policy never covers `/.well-known`, with or without `match`. A page
 file at a literal path there can have its own policy. A root catch-all with a
-policy and no `match` gives a warning in the build and in `waku dev`.
+policy and no `match`, or one below only params such as `/[lang]/[...rest]`,
+gives a warning in the build and in `waku dev`.
 
-Against made-up URLs, keep one cached list of the paths that exist. Check the
-slug against it before loading anything else, so a made-up path costs no source
+To stop made-up URLs early, keep one cached list of the paths that exist. Check
+the slug against it before loading anything else, so a made-up path costs no source
 call:
 
 ```tsx
@@ -114,6 +115,8 @@ export default async function Page({ params: { slugs } }: PageProps<'/[...slugs]
 	}
 	// Load and render the page
 }
+
+export const getConfig = async () => ({ render: 'dynamic' }) as const
 ```
 
 Revalidate `page-paths` when a page is added or removed. Every page that reads

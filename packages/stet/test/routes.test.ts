@@ -263,6 +263,7 @@ describe('a catch-all policy', () => {
 		'/.well-known/%zz',
 		'/.well-known%2fx',
 		'/.well-known%2Fx',
+		'/.well-known%5cx',
 		'/.well-known/a/b',
 		'/%2ewell-known/x',
 		'/%2Ewell-known',

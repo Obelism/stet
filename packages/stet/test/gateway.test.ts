@@ -323,8 +323,8 @@ describe('a root catch-all with `match`', () => {
 		waku: { fetch: fromMiddleware },
 		pages: { '/[...rest]': { maxAge: 10, swr: 20, match: (path) => path === '/about' } },
 	})
-	const private_ = { headers: { cookie: 'a=1', authorization: 'Bearer x' } }
-	const send = async (path: string, init: RequestInit = private_) => {
+	const withCredentials = { headers: { cookie: 'a=1', authorization: 'Bearer x' } }
+	const send = async (path: string, init: RequestInit = withCredentials) => {
 		const request = new Request(`https://h${path}`, init)
 		const response = await matching.handler.fetch(request, {}, {} as ExecutionContext)
 		return { request, response }

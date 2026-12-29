@@ -175,7 +175,7 @@ describe('both ways', () => {
 	})
 })
 
-describe('a root catch-all without `match`', () => {
+describe('a catch-all without `match`', () => {
 	const life = { maxAge: 1, swr: 1 }
 	const files = ['./pages/[...slugs].tsx']
 	const warnings = [
@@ -190,6 +190,11 @@ describe('a root catch-all without `match`', () => {
 		expect(catchAllWarnings('src', pageRoutes(files, own, listed))).toEqual(warnings)
 	})
 
+	it('is warned about below a param too, which matches anything', () => {
+		const routes = pageRoutes(['./pages/[lang]/[...rest].tsx'], {}, { '/[lang]/[...rest]': life })
+		expect(catchAllWarnings('src', routes)).toHaveLength(1)
+	})
+
 	it('is not with `match`, nor is another route', () => {
 		const match = () => true
 		expect(
@@ -198,10 +203,10 @@ describe('a root catch-all without `match`', () => {
 		expect(catchAllWarnings('src', pageRoutes(files, {}))).toEqual([])
 		const others = [
 			'./pages/docs/[...path].tsx',
-			'./pages/[lang]/[...rest].tsx',
+			'./pages/@[user]/[...rest].tsx',
 			'./pages/[id].tsx',
 		]
-		const policies = { '/docs/[...path]': life, '/[lang]/[...rest]': life, '/[id]': life }
+		const policies = { '/docs/[...path]': life, '/@[user]/[...rest]': life, '/[id]': life }
 		expect(catchAllWarnings('src', pageRoutes(others, {}, policies))).toEqual([])
 	})
 })
