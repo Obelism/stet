@@ -329,7 +329,7 @@ describe('a declarative `bypass`', () => {
 
 	it.each<[NonNullable<Parameters<typeof createWorker>[0]['bypass']>, string]>([
 		[{ accept: ['text/html'] }, '`bypass.accept` can not have "text/html"'],
-		[{ accept: [' Text/HTML; charset=utf-8'] }, 'text/html'],
+		[{ accept: [' Text/HTML; charset=utf-8'] }, 'can not have " Text/HTML; charset=utf-8"'],
 		[{ accept: ['*/*'] }, '`bypass.accept` can not have "*/*"'],
 		[{ accept: ['text/*'] }, '`bypass.accept` can not have "text/*"'],
 		[{ accept: [''] }, '`bypass.accept` can not have ""'],
