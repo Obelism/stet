@@ -34,10 +34,16 @@ type PackageEnv = {
 		getByName(name: string): {
 			enqueue(tags: string[]): Promise<void>
 			mark(tags: string[]): Promise<void>
-			changes(
-				tags: string[],
-			): Promise<
-				{ changedAt?: number; resetAt: number; removedAt?: number; settled?: boolean } | undefined
+			changes(tags: string[]): Promise<
+				| {
+						changedAt?: number
+						resetAt: number
+						removedAt?: number
+						settled?: boolean
+						pending?: boolean
+						purgedBy?: number
+				  }
+				| undefined
 			>
 			repurge(tags: string[]): Promise<void>
 			accept(proposal: Proposal): Promise<{ refused?: Answer; changed: boolean; missing?: boolean }>

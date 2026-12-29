@@ -31,8 +31,9 @@ export type StetOptions = {
 	/**
 	 * Seconds after a change in which the source may still answer with the old
 	 * value. What is read then is only cached briefly. 30 by default, at least 10.
+	 * `false` when the source never answers old after a change.
 	 */
-	settle?: number
+	settle?: number | false
 	/** Says in an `X-Data-Reads` header what a page that may be old was built from. */
 	debugDataReads?: boolean
 	/** Serves `/_image` for the `Image` component, from these sources only. */

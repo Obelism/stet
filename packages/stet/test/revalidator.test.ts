@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Data } from '../src/data-entrypoint.ts'
+import { defineData } from '../src/define-data.ts'
 import { entrypoints } from '../src/env.ts'
 import type { Proposal } from '../src/hold.ts'
-import { Revalidator } from '../src/revalidator.ts'
-import { DurableObject } from './cloudflare-workers.ts'
+import { Revalidator, setSettle } from '../src/revalidator.ts'
+import { serializeArgs } from '../src/serialize.ts'
+import { DurableObject, env } from './cloudflare-workers.ts'
 import { memoryStore } from './memory-store.ts'
 
 vi.mock(import('../src/env.ts'), async (original) => ({
@@ -25,7 +28,14 @@ function object() {
 		},
 	}
 	const Constructed = Revalidator as unknown as new (ctx: unknown) => Revalidator
-	return { it: new Constructed(ctx), store, entries, alarm: () => alarm }
+	return {
+		it: new Constructed(ctx),
+		store,
+		entries,
+		alarm: () => alarm,
+		// As Cloudflare does before it runs one
+		clearAlarm: () => void (alarm = null),
+	}
 }
 
 const proposal = (id: string): Proposal => ({
@@ -163,5 +173,59 @@ describe('a wait for the purge budget', () => {
 		await revalidator.it.enqueue(['a'])
 		expect(revalidator.alarm()).toBe(50_000)
 		expect(console.warn).not.toHaveBeenCalled()
+	})
+})
+
+describe('calls when the pages of a consistent source are visited', () => {
+	let price = 0
+	defineData({ name: 'visited', maxAge: 300, tags: () => ['visited'], load: async () => price })
+	const visit = () => {
+		const data = new Data(undefined as never, undefined as never)
+		Object.assign(data, {
+			ctx: { props: { name: 'visited', version: 1, args: serializeArgs({}) } },
+		})
+		return data.fetch(new Request('https://data.internal/visited'))
+	}
+
+	beforeEach(() => {
+		const kv = new Map<string, string>()
+		env.DATA_FALLBACK = {
+			get: async (key: string) => kv.get(key) ?? null,
+			put: async (key: string, value: string) => void kv.set(key, value),
+			delete: async (key: string) => void kv.delete(key),
+		}
+		const purgeable = { invalidate: async () => {}, purge: async () => {} }
+		Object.assign(entrypoints, { Data: () => purgeable, App: () => purgeable })
+		setSettle(false)
+	})
+	afterEach(() => {
+		setSettle(30)
+	})
+
+	it.each([
+		[1, 2],
+		[10, 8],
+	])('%i publishes 3 s apart take %i calls', async (publishes, calls) => {
+		const revalidator = object()
+		const names = new Set<string>()
+		env.REVALIDATOR = { getByName: (name: string) => (names.add(name), revalidator.it) }
+		await visit()
+		const flushes: Promise<void>[] = []
+		for (let now = 0; now <= 60_000; now += 500) {
+			if (now % 3000 === 0 && now < publishes * 3000) {
+				price++
+				await revalidator.it.enqueue(['visited'])
+			}
+			await visit()
+			const alarm = revalidator.alarm()
+			if (alarm !== null && alarm <= Date.now()) {
+				revalidator.clearAlarm()
+				flushes.push(revalidator.it.alarm())
+			}
+			await vi.advanceTimersByTimeAsync(500)
+		}
+		await Promise.all(flushes)
+		expect(revalidator.it.stats()).toEqual({ calls, pending: 0 })
+		expect([...names]).toEqual(['revalidator'])
 	})
 })

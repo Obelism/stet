@@ -1,8 +1,17 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { collector } from '../src/context.ts'
 import { files } from './virtual-pages.ts'
 import { createWorker } from '../src/worker.ts'
+import { entrypoints } from '../src/env.ts'
+import { Revalidator, setSettle } from '../src/revalidator.ts'
 import { env } from './cloudflare-workers.ts'
+import { memoryStore } from './memory-store.ts'
+
+// Vitest sets DEV, which would make a flush purge nothing
+vi.mock(import('../src/env.ts'), async (original) => ({
+	...(await original()),
+	isUncachedRuntime: () => false,
+}))
 
 files.push('./pages/a.tsx')
 const pages = { '/a': { maxAge: 10, swr: 20 } }
@@ -208,5 +217,116 @@ describe('App', () => {
 		expect(logged).toHaveBeenCalledWith(
 			expect.objectContaining({ message: 'revalidator unavailable, treated as settling' }),
 		)
+	})
+})
+
+describe('pages of a consistent source', () => {
+	const FULL = BRIEFLY
+	const SHORT = 'public, max-age=1, stale-if-error=86400'
+	let object: Revalidator
+	let lost = false
+	let app: ReturnType<typeof createWorker>['App']
+	let slowly = 0
+
+	beforeEach(() => {
+		vi.useFakeTimers({ now: 100_000 })
+		lost = false
+		slowly = 0
+		const { store } = memoryStore()
+		const storage = {
+			kv: store,
+			transactionSync: <T>(run: () => T) => run(),
+			getAlarm: async () => null,
+			setAlarm: async () => {},
+		}
+		object = new Revalidator({ storage } as never, undefined as never)
+		env.REVALIDATOR = {
+			getByName: () => {
+				if (lost) {
+					throw new Error('lost')
+				}
+				return object
+			},
+		}
+		const purgeable = {
+			invalidate: async () => void (await new Promise((done) => setTimeout(done, slowly))),
+			purge: async () => {},
+		}
+		Object.assign(entrypoints, { Data: () => purgeable, App: () => purgeable })
+		app = createWorker({ waku, pages, settle: false }).App
+		render = tagged()
+	})
+	afterEach(() => {
+		vi.useRealTimers()
+		setSettle(30)
+	})
+
+	const policy = async () => {
+		const instance = new app(undefined as never, undefined as never)
+		Object.assign(instance, { ctx: { props: { version: 'v', host: 'h' } }, env: {} })
+		const response = await instance.fetch(new Request('https://h/a'))
+		return response.headers.get('Cloudflare-CDN-Cache-Control')
+	}
+	const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+	/** A render that is under way until `finish` is called. */
+	const underWay = async () => {
+		let finish!: () => void
+		render = () => {
+			const answer = tagged()()
+			return new Promise<Response>((resolve) => (finish = () => resolve(answer))) as never
+		}
+		const result = policy()
+		await vi.waitFor(() => expect(finish).toBeDefined())
+		render = tagged()
+		return () => {
+			finish()
+			return result
+		}
+	}
+
+	it('are kept briefly from a change until its purge is over', async () => {
+		expect(await policy()).toBe(FULL)
+		await object.enqueue(['product:tee'])
+		await wait(500)
+		expect(await policy()).toBe(SHORT)
+		await wait(500)
+		const flushed = object.alarm()
+		const during = await underWay()
+		await wait(1000)
+		await flushed
+		await wait(3000)
+		expect(await during()).toBe(SHORT)
+		expect(await policy()).toBe(FULL)
+		// Waits for the flush gap
+		await object.enqueue(['product:tee'])
+		expect(await policy()).toBe(SHORT)
+	})
+
+	it('are kept briefly when rendering started before slow calls ended', async () => {
+		slowly = 5000
+		await object.enqueue(['product:tee'])
+		await wait(1000)
+		const flushed = object.alarm()
+		await wait(3000)
+		const during = await underWay()
+		await wait(3000)
+		await flushed
+		expect(await during()).toBe(SHORT)
+	})
+
+	it('are kept briefly around a removal', async () => {
+		object.mark(['product:tee'])
+		await wait(5000)
+		expect(await policy()).toBe('public, max-age=1, stale-if-error=0')
+	})
+
+	it('are kept briefly when the revalidator can not be reached', async () => {
+		lost = true
+		expect(await policy()).toBe(SHORT)
+	})
+
+	it('are kept briefly on an answer of an older object', async () => {
+		env.REVALIDATOR = { getByName: () => ({ changes: async () => ({ resetAt: 0 }) }) }
+		expect(await policy()).toBe(SHORT)
 	})
 })
