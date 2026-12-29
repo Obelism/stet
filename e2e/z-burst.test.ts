@@ -64,6 +64,6 @@ test('a burst of webhooks ends fresh within the purge budget', async () => {
 		`burst: ${PRODUCTS} webhooks accepted in ${accepted} ms, all fresh after ${fresh} ms,`,
 		`${calls} purge calls, done after ${Date.now() - started} ms`,
 	)
-	assert.ok(calls <= 20, `${calls} calls is more than the bucket holds`)
+	assert.ok(calls <= 12, `${calls} calls is more than the bucket holds`)
 	assert.deepEqual(new Set(await pooled(keys, 10, price)), new Set([20]))
 })

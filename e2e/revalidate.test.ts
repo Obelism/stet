@@ -18,7 +18,7 @@ import {
 } from './helpers.ts'
 
 // Past the purge of a webhook
-const PURGED_MS = 5_000
+const PURGED_MS = 13_000
 
 before(async () => {
 	await healthy()

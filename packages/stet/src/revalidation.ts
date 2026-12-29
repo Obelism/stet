@@ -1,5 +1,6 @@
 import {
 	backoff,
+	earliestStart,
 	EVERYTHING_ABOVE,
 	FLUSH_DELAY_MS,
 	JOIN_MIN_MS,
@@ -32,6 +33,9 @@ export type Effects = {
 
 export const pendingRows = (store: Store) =>
 	Array.from(store.list<Pending>({ prefix: 'tag:' }), ([, row]) => row)
+
+export const notBefore = (store: Store) =>
+	earliestStart(store.get<number>('retryAt') ?? 0, store.get<number>('lastFlushAt'))
 
 const tagKey = (tag: string) => `tag:${tag}`
 // Cloudflare matches tags case-insensitively
@@ -174,12 +178,7 @@ export function enqueueTags(store: Store, tags: string[], now: number, windowMs:
 
 export async function flushTags(store: Store, effects: Effects) {
 	const bucket = refill(store.get<Bucket>('bucket'), effects.budget, effects.now())
-	const plan = planFlush(
-		pendingRows(store),
-		bucket.tokens,
-		store.get<number>('retryAt') ?? 0,
-		effects.now(),
-	)
+	const plan = planFlush(pendingRows(store), bucket.tokens, notBefore(store), effects.now())
 	if (!plan) {
 		store.put('bucket', bucket)
 		return
@@ -227,6 +226,10 @@ export async function flushTags(store: Store, effects: Effects) {
 
 	store.delete('failures')
 	store.delete('retryAt')
+	// The rest of a backlog does not wait
+	if (changed.length && !plan.more) {
+		store.put('lastFlushAt', startedAt)
+	}
 	const early: { tag: string; changedAt: number }[] = []
 	for (const { tag } of plan.batch) {
 		const changedAt = store.get<Pending>(tagKey(tag))?.changedAt

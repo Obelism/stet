@@ -23,8 +23,8 @@ export type StetOptions = {
 	 * How many purge and invalidate calls this app may make: `capacity` at once,
 	 * then `refillPerMinute`. Cloudflare allows 5 a minute with a burst of 25 for
 	 * the whole account, so when more apps or other Workers purge, divide it: all
-	 * capacities together at most 25, all refills at most 5. The default (20, 4 a
-	 * minute) takes nearly all of it. A flush takes 2 calls, so `capacity` is at
+	 * capacities together at most 25, all refills at most 5. Two apps with the
+	 * default (12, 2.5 a minute) fit. A flush takes 2 calls, so `capacity` is at
 	 * least 2.
 	 */
 	purgeBudget?: PurgeBudget

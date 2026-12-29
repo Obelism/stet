@@ -9,6 +9,7 @@ import {
 	flushTags,
 	lastRemoval,
 	markPurged,
+	notBefore,
 	pendingRows,
 	type Store,
 } from './revalidation.ts'
@@ -136,12 +137,12 @@ export class Revalidator extends DurableObject {
 	private async schedule() {
 		const now = Date.now()
 		const rows = pendingRows(this.store)
-		const retryAt = this.store.get<number>('retryAt') ?? 0
+		const earliest = notBefore(this.store)
 		const at = nextAlarm(
 			rows,
 			refill(this.store.get<Bucket>('bucket'), budget, now),
 			budget,
-			retryAt,
+			earliest,
 			now,
 		)
 		if (at === undefined) {
@@ -149,7 +150,7 @@ export class Revalidator extends DurableObject {
 		}
 		const waitsUntil = this.store.get<number>('waitsUntil') ?? 0
 		// During a flush its own tags are still pending. The alarm asks again after it
-		if (!this.flushing && waitsUntil <= now && waitsForTokens(rows, at, retryAt, now)) {
+		if (!this.flushing && waitsUntil <= now && waitsForTokens(rows, at, earliest, now)) {
 			this.store.put('waitsUntil', at)
 			console.warn({
 				message: 'revalidation waits for the purge budget',

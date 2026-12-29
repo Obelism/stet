@@ -70,8 +70,8 @@ describe('an object holding an answer', () => {
 
 describe('the budget of a second purge', () => {
 	it.each([
-		[10, 1],
-		[9, 0],
+		[6, 1],
+		[5, 0],
 	])('with %i tokens queues %i', async (tokens, queued) => {
 		const revalidator = object()
 		revalidator.store.put('changed:a', 0)
@@ -98,17 +98,17 @@ describe('a wait for the purge budget', () => {
 		const revalidator = object()
 		revalidator.store.put('bucket', { tokens: 0, at: 0 })
 		await revalidator.it.enqueue(['a', 'b'])
-		expect(console.warn).toHaveBeenCalledExactlyOnceWith(waits(30_000, 2))
+		expect(console.warn).toHaveBeenCalledExactlyOnceWith(waits(48_000, 2))
 
 		vi.setSystemTime(5000)
 		await revalidator.it.enqueue(['c'])
 		expect(console.warn).toHaveBeenCalledOnce()
 
-		vi.setSystemTime(30_000)
-		revalidator.store.put('bucket', { tokens: 0, at: 30_000 })
+		vi.setSystemTime(48_000)
+		revalidator.store.put('bucket', { tokens: 0, at: 48_000 })
 		await revalidator.it.enqueue(['d'])
 		expect(console.warn).toHaveBeenCalledTimes(2)
-		expect(console.warn).toHaveBeenLastCalledWith(waits(30_000, 4))
+		expect(console.warn).toHaveBeenLastCalledWith(waits(48_000, 4))
 	})
 
 	it('does not count the tags of a flush that is under way', async () => {
@@ -140,12 +140,28 @@ describe('a wait for the purge budget', () => {
 		expect(console.warn).not.toHaveBeenCalled()
 	})
 
-	it('is not logged when a back off decides', async () => {
+	it('is not logged when the gap between flushes decides', async () => {
 		const revalidator = object()
-		revalidator.store.put('retryAt', 40_000)
+		revalidator.store.put('lastFlushAt', 0)
+		await revalidator.it.enqueue(['a'])
+		expect(revalidator.alarm()).toBe(10_000)
+		expect(console.warn).not.toHaveBeenCalled()
+	})
+
+	it('is logged when the budget outlasts the gap', async () => {
+		const revalidator = object()
+		revalidator.store.put('lastFlushAt', 0)
 		revalidator.store.put('bucket', { tokens: 0, at: 0 })
 		await revalidator.it.enqueue(['a'])
-		expect(revalidator.alarm()).toBe(40_000)
+		expect(console.warn).toHaveBeenCalledExactlyOnceWith(waits(48_000, 1))
+	})
+
+	it('is not logged when a back off decides', async () => {
+		const revalidator = object()
+		revalidator.store.put('retryAt', 50_000)
+		revalidator.store.put('bucket', { tokens: 0, at: 0 })
+		await revalidator.it.enqueue(['a'])
+		expect(revalidator.alarm()).toBe(50_000)
 		expect(console.warn).not.toHaveBeenCalled()
 	})
 })
