@@ -162,6 +162,7 @@ const docs = [
 	}),
 	entry('docs/pages', {
 		title: 'Pages',
+		seoTitle: 'Static, cached and dynamic pages',
 		description: 'Another stand-in page.',
 		order: 2,
 		section: 'Build',

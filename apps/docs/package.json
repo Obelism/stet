@@ -10,7 +10,8 @@
 		"pretypecheck": "npm run build --prefix ../../packages/stet",
 		"typecheck": "tsc --noEmit",
 		"predeploy": "npm run build --prefix ../../packages/stet",
-		"deploy": "waku build && wrangler deploy"
+		"deploy": "waku build && wrangler deploy",
+		"og": "node scripts/og.ts"
 	},
 	"dependencies": {
 		"@obelism/content": "^0.35.2",

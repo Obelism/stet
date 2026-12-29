@@ -54,6 +54,24 @@ describe('the gateway', () => {
 		)
 	})
 
+	it.each([
+		['/docs/pages/', '/docs/pages'],
+		['/docs/pages//?a=1', '/docs/pages?a=1'],
+		['///', '/'],
+		['//evil.example/', '//evil.example'],
+		['/\\evil.example/', '//evil.example'],
+	])('sends %s on to %s, on the site itself', async (from, to) => {
+		const result = (await ask(`https://stet.obelism.studio${from}`)) as Response
+		expect(result.status).toBe(308)
+		expect(result.headers.get('Location')).toBe(`https://stet.obelism.studio${to}`)
+	})
+
+	it('leaves the slash of RSC payloads and the API alone', async () => {
+		for (const path of ['/', '/RSC/R/docs/pages/', '/api/content/webhook/']) {
+			expect(await ask(`https://stet.obelism.studio${path}`)).not.toBeInstanceOf(Response)
+		}
+	})
+
 	it('leaves the site itself in them', async () => {
 		expect(await headers('https://stet.obelism.studio/docs/pages')).toBeUndefined()
 	})

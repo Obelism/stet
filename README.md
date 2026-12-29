@@ -111,7 +111,8 @@ Local: put `ADMIN_TOKEN` and `WEBHOOK_SECRET` in `apps/example/.dev.vars`, then
 Run `npx waku router typegen` in the app after adding a page. The docs run with
 `npm run dev -w stet-docs`; it lives at
 https://stet.obelism.studio (`ORIGIN` in `apps/docs/src/site.ts`), and is
-`noindex` on `workers.dev`.
+`noindex` on `workers.dev`. After adding or renaming a docs page, run
+`npm run og -w stet-docs` for its social image.
 
 First deploy, in your own account:
 

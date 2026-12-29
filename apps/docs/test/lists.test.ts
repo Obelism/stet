@@ -14,13 +14,13 @@ it('lists every page for language models and search engines', async () => {
 	const index = llmsIndex('https://example.com', home, rows)
 	const full = llmsFull('https://example.com', home, docs)
 	for (const row of rows) {
-		expect(index).toContain(`](https://example.com/docs/${row.slug}):`)
+		expect(index).toContain(`](https://example.com/docs/${row.slug}.md):`)
 		expect(full).toContain(`# ${row.title}\n`)
 	}
 	expect(full).toContain('](https://example.com/docs/pages#tables)')
 	expect(full).not.toContain('](/')
-	expect(sitemap('https://example.com', ['/a']).match(/<loc>/g)).toHaveLength(1)
-	expect(sitemap('', ['/a'])).not.toContain('<loc>')
+	expect(sitemap('https://example.com', [{ path: '/a' }]).match(/<loc>/g)).toHaveLength(1)
+	expect(sitemap('', [{ path: '/a' }])).not.toContain('<loc>')
 	expect(robots('https://example.com')).toContain('Sitemap: https://example.com/sitemap.xml\n')
 	expect(robots('')).not.toContain('Sitemap')
 })

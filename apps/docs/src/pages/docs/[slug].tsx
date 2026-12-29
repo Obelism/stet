@@ -2,12 +2,16 @@ import { Fragment } from 'react'
 import type { PageProps } from 'waku/router'
 import { requestNotFound, requestRedirect } from 'waku/router/server'
 import { DocsHeader, Footer } from '../../components/header.tsx'
+import { JsonLd } from '../../components/json-ld.tsx'
 import { Meta } from '../../components/meta.tsx'
 import { Numbers } from '../../components/numbers.tsx'
 import { Bridge } from '../../components/preview.tsx'
 import { content } from '../../cms/content.ts'
+import { movedTo } from '../../cms/reader.ts'
 import { bySection, type DocRow } from '../../cms/views.ts'
-import { NAME } from '../../site.ts'
+import { NAME, ORIGIN } from '../../site.ts'
+import { socialImage } from '../../social-image.ts'
+import { docData } from '../../structured-data.ts'
 import styles from '../../styles/docs.module.css'
 
 function Sidebar({ docs, current }: { docs: DocRow[]; current: string }) {
@@ -36,9 +40,8 @@ function Sidebar({ docs, current }: { docs: DocRow[]; current: string }) {
 
 /** A page that moved is sent on, any other unknown address is not found. */
 async function missing(slug: string, redirects: ReturnType<typeof content>['redirects']) {
-	const moved = (await redirects()).find(({ from }) => from === `docs/${slug}`)
-	const [folder, to] = moved?.to.split('/') ?? []
-	if (folder === 'docs' && to) {
+	const to = movedTo(slug, await redirects())
+	if (to) {
 		requestRedirect(`/docs/${to}`, 308)
 	} else {
 		requestNotFound()
@@ -58,14 +61,18 @@ export default async function DocPage({ params: { slug }, query }: PageProps<'/d
 	const section = docs[at]!.section
 	const previous = docs[at - 1]
 	const next = docs[at + 1]
+	const image = socialImage(slug, doc.title)
 	return (
 		<div className="shell">
 			<Meta
-				title={`${doc.title} · ${NAME}`}
+				title={`${doc.seoTitle || doc.title} · ${NAME}`}
 				description={doc.description}
 				path={`/docs/${slug}`}
 				noindex={doc.noindex}
+				image={image}
 			/>
+			{ORIGIN && <link rel="alternate" type="text/markdown" href={`${ORIGIN}/docs/${slug}.md`} />}
+			<JsonLd data={docData(doc, image)} />
 			{cms.preview ? <Bridge /> : <Numbers />}
 			<link
 				rel="preload"
