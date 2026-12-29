@@ -124,6 +124,56 @@ the list carries its tag, so this renders them all again. A made-up path still
 makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 [Security](#security).
 
+### What runs when
+
+A dynamic page is answered in one of these ways. The last column is a page that
+was rendered at build time.
+
+|                                 | Hit          | Miss                                                | Refresh                                 | Bypass            | Uncached route    | Prerendered file                     |
+| ------------------------------- | ------------ | --------------------------------------------------- | --------------------------------------- | ----------------- | ----------------- | ------------------------------------ |
+| `onRequest`                     | yes          | yes                                                 | no                                      | yes               | yes               | only with `run_worker_first`         |
+| `bypass`                        | yes, `false` | yes, `false`                                        | no                                      | yes, `true`       | yes, `false`      | only with `run_worker_first`         |
+| Hono middleware                 | no           | yes                                                 | yes                                     | yes               | yes               | no                                   |
+| Render                          | no           | yes                                                 | yes                                     | yes               | yes               | no                                   |
+| Cookies and `Authorization` in: |              |                                                     |                                         |                   |                   |                                      |
+| - `onRequest` and `bypass`      | yes          | yes                                                 | do not run                              | yes               | yes               | with `run_worker_first`              |
+| - middleware and render         | do not run   | no                                                  | no                                      | yes               | yes               | do not run                           |
+| `Set-Cookie` can be sent by     | `onRequest`  | all three; only `onRequest`'s keeps the page stored | middleware and render; see below        | all three         | all three         | `onRequest`, with `run_worker_first` |
+| `Cache-Control` to the visitor  | Stet's (1)   | Stet's (1)                                          | Stet's (1), if the visitor waits for it | the app's own (2) | the app's own (2) | the assets' (3)                      |
+
+"All three" is `onRequest`, middleware and the render. A response that gets a
+cookie from `onRequest` is made `private`.
+
+1. `public, max-age=0, must-revalidate`, or `private, no-store` when the page
+   can't be stored: a `Set-Cookie`, a failed render or a status other than 200
+   and 404.
+2. Stet adds none, and does not store the answer.
+3. `public, max-age=0, must-revalidate`, unless `public/_headers` says otherwise.
+
+A refresh is the cache asking for a page it has. In the background nobody gets
+the answer, so a cookie in it is lost. A visitor who has to wait for it does get
+the cookie. Either way an answer with a cookie is not stored.
+
+Middleware does not run on a hit, and on a miss or refresh it sees no cookies.
+So decide in `onRequest` what every visit needs, such as a cookie for an A/B
+test or a redirect. Use `bypass` for what has to reach the app: draft mode, a
+signed-in visitor, another format asked for with `Accept`.
+
+```ts
+export default defineStet({
+	bypass: { cookies: ['session'], accept: ['text/markdown'] },
+})
+```
+
+Middleware can only renew a session when the session cookie is in `bypass`. A
+page rendered at build time also needs `run_worker_first`. Middleware that sets a
+cookie on every request without one keeps a page out of the cache, so set such a
+cookie in `onRequest`.
+
+A path with a trailing slash, other than `/`, is not a cached page. It reaches
+the app as it came, so the app can redirect it. Waku itself does not: it renders
+`/about/` as `/about`, on every visit. Redirect in `onRequest` or middleware.
+
 ## Images
 
 An answer of the image route is held in memory to be checked before it is

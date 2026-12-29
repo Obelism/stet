@@ -236,6 +236,157 @@ describe('under `bypass`', () => {
 	)
 })
 
+const session = createWorker({
+	waku: {
+		fetch: async (request: Request) => {
+			rendered.push(request)
+			return new Response('live', { headers: { 'Set-Cookie': 'session=new' } })
+		},
+	},
+	pages,
+	bypass: { cookies: ['session', 'preview'], accept: ['text/markdown', 'Application/JSON'] },
+})
+
+describe('a declarative `bypass`', () => {
+	beforeAll(() => {
+		env.ASSETS = { fetch: async () => new Response(null, { status: 404 }) }
+	})
+	beforeEach(() => {
+		rendered.length = 0
+	})
+
+	const ask = async (path: string, headers: Record<string, string>) => {
+		const request = new Request(`https://h${path}`, { headers })
+		const response = await session.handler.fetch(request, {}, {} as ExecutionContext)
+		return { request, response }
+	}
+
+	it.each<Record<string, string>>([
+		{ cookie: 'session=abc' },
+		{ cookie: 'a=1; session=abc; b=2' },
+		{ cookie: 'a=1;session =abc' },
+		{ cookie: 'preview=' },
+		{ cookie: 'session=a=b' },
+		{ accept: 'text/markdown' },
+		{ accept: 'TEXT/Markdown' },
+		{ accept: 'text/html, text/markdown;q=0.5' },
+		{ accept: 'text/markdown ; charset=utf-8 ; Q=1.0, */*' },
+		{ accept: 'application/json' },
+	])('leaves %o to the app, unstored', async (headers) => {
+		for (const path of ['/a', '/RSC/R/a.txt']) {
+			rendered.length = 0
+			const { request, response } = await ask(path, headers)
+			expect(await response.text()).toBe('live')
+			expect(rendered).toHaveLength(1)
+			expect(rendered[0]).toBe(request)
+		}
+		expect(appRequests).toHaveLength(0)
+	})
+
+	it.each<Record<string, string>>([
+		{},
+		{ cookie: 'xsession=abc' },
+		{ cookie: 'session2=abc' },
+		{ cookie: 'Session=abc' },
+		{ cookie: 'a=session' },
+		{ cookie: 'a=b=session=1' },
+		{ cookie: 'session' },
+		{ accept: '*/*' },
+		{ accept: 'text/*, application/*' },
+		{ accept: 'text/html' },
+		{ accept: 'text/markdown;q=0' },
+		{ accept: 'text/markdown; q=0.000, text/html' },
+		{ accept: 'text/markdown;q=nope' },
+		{ accept: 'text/markdown-x, x-text/markdown' },
+		{ accept: 'text/html;profile=text/markdown' },
+	])('caches the page for %o', async (headers) => {
+		for (const path of ['/a', '/RSC/R/a.txt']) {
+			expect(await (await ask(path, headers)).response.text()).toBe('page')
+		}
+		expect(appRequests).toHaveLength(2)
+		expect(rendered).toHaveLength(0)
+	})
+
+	it('passes on a cookie the app renews for a signed-in visitor', async () => {
+		const { response } = await ask('/a', { cookie: 'session=abc' })
+		expect(response.headers.getSetCookie()).toEqual(['session=new'])
+		expect(appRequests).toHaveLength(0)
+	})
+
+	it('passes on the cookie of a render that was not cached', async () => {
+		app = async () =>
+			new Response('page', {
+				headers: {
+					'Cache-Control': 'private, no-store',
+					'Set-Cookie': 'session=new',
+					'X-Entrypoint-Ran': '1',
+				},
+			})
+		const { response } = await ask('/a', {})
+		expect(response.headers.getSetCookie()).toEqual(['session=new'])
+		expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+	})
+
+	it.each<[NonNullable<Parameters<typeof createWorker>[0]['bypass']>, string]>([
+		[{ accept: ['text/html'] }, '`bypass.accept` can not have "text/html"'],
+		[{ accept: [' Text/HTML; charset=utf-8'] }, 'text/html'],
+		[{ accept: ['*/*'] }, '`bypass.accept` can not have "*/*"'],
+		[{ accept: ['text/*'] }, '`bypass.accept` can not have "text/*"'],
+		[{ accept: [''] }, '`bypass.accept` can not have ""'],
+		[{ cookies: ['session', ''] }, '`bypass.cookies` can not have ""'],
+	])('refuses %o', (bypass, message) => {
+		expect(() => createWorker({ waku: { fetch: async () => new Response() }, bypass })).toThrow(
+			message,
+		)
+	})
+})
+
+describe('a trailing slash', () => {
+	const got: Request[] = []
+	const slashed = createWorker({
+		waku: {
+			fetch: async (request: Request) => {
+				got.push(request)
+				return new Response(null, { status: 308, headers: { Location: '/a' } })
+			},
+		},
+		pages,
+	})
+	const ask = async (path: string) => {
+		const request = new Request(`https://h${path}`, { headers: { cookie: 'a=1' } })
+		const response = await slashed.handler.fetch(request, {}, {} as ExecutionContext)
+		return { request, response }
+	}
+	beforeAll(() => {
+		env.ASSETS = {
+			fetch: async (request: Request) => {
+				const { pathname } = new URL(request.url)
+				assetPaths.push(pathname)
+				return pathname === '/static/'
+					? new Response(null, { status: 307, headers: { Location: '/static' } })
+					: new Response(null, { status: 404 })
+			},
+		}
+	})
+	beforeEach(() => {
+		got.length = 0
+	})
+
+	it('leaves a page with a policy to the app as it came', async () => {
+		const { request, response } = await ask('/a/?utm=1')
+		expect([response.status, response.headers.get('Location')]).toEqual([308, '/a'])
+		expect(got[0]).toBe(request)
+		expect(appRequests).toHaveLength(0)
+		expect(assetPaths).toEqual([])
+	})
+
+	it('still has the asset server redirect a file', async () => {
+		const { response } = await ask('/static/')
+		expect([response.status, response.headers.get('Location')]).toEqual([307, '/static'])
+		expect(got).toEqual([])
+	})
+})
+
 describe('under `waku dev`, without a cache', () => {
 	beforeAll(() => {
 		runtime.uncached = true
@@ -355,6 +506,7 @@ describe('a root catch-all with `match`', () => {
 		'/oauth/token?grant=x',
 		'/api/unknown',
 		'/api/unknown/?b=2',
+		'/about/',
 		'/RSC/R/api/unknown.txt?query=a%3D1',
 		'/%61bout?utm=1',
 		'/RSC/R/%61bout.txt',
@@ -373,7 +525,6 @@ describe('a root catch-all with `match`', () => {
 
 	it.each([
 		['/about?utm=1', 'https://h/about'],
-		['/about/', 'https://h/about'],
 		['/RSC/R/about.txt', 'https://h/RSC/R/about.txt?query='],
 	])('rebuilds and caches %s', async (path, url) => {
 		const { response } = await send(path)
