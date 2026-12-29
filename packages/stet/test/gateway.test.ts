@@ -269,16 +269,25 @@ describe('under `waku dev`, without a cache', () => {
 })
 
 describe('`purgeBudget`', () => {
-	const create = (capacity: number) => () =>
-		createWorker({
-			waku: { fetch: async () => new Response() },
-			purgeBudget: { capacity, refillPerMinute: 4 },
-		})
+	const create =
+		(capacity: number, refillPerMinute = 4) =>
+		() =>
+			createWorker({
+				waku: { fetch: async () => new Response() },
+				purgeBudget: { capacity, refillPerMinute },
+			})
 
 	it('needs room for one flush', () => {
 		expect(create(1)).toThrow('`purgeBudget.capacity` has to be at least 2')
 		expect(create(Number.NaN)).toThrow('at least 2')
 		expect(create(2)).not.toThrow()
+	})
+
+	it('needs a bucket that refills', () => {
+		for (const refillPerMinute of [0, -1, Number.NaN]) {
+			expect(create(2, refillPerMinute)).toThrow('`purgeBudget.refillPerMinute` has to be above 0')
+		}
+		expect(create(2, 0.5)).not.toThrow()
 	})
 })
 

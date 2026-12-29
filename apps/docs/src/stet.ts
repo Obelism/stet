@@ -5,6 +5,8 @@ import { previewToken } from './cms/preview.ts'
 export default defineStet({
 	// Content may answer with the previous version for up to 60 seconds
 	settle: 90,
+	// Other Workers in the account purge too
+	purgeBudget: { capacity: 6, refillPerMinute: 2 },
 	// A preview renders its drafts anew every time
 	bypass: (request) => !!previewToken(new URL(request.url).searchParams),
 	onRequest: async (request) => {

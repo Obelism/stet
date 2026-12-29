@@ -84,10 +84,28 @@ moment. Field details and a source that can not resize are in
 ## Revalidation
 
 About a second after the first tag the `Revalidator` invalidates data, waits, and
-purges pages, once, for up to 100 tags with 2 calls. Purge calls are limited per
-account, so it keeps its own token bucket (20, refilled by 4 a minute). Above 500
-due tags it invalidates and purges everything, which keeps stale data to fall
-back on. A failed call keeps the tags and backs off.
+purges pages, once, for up to 100 tags with 2 calls. Above 500 due tags it
+invalidates and purges everything, which keeps stale data to fall back on. A
+failed call keeps the tags and backs off.
+
+Cloudflare limits purge and invalidate calls to 5 a minute with a burst of 25,
+for the whole account and the same on every plan. The `Revalidator` keeps its own
+token bucket (20, refilled by 4 a minute), which is per app. When more apps or
+other Workers purge, give each a part with `purgeBudget` in `defineStet`. All
+capacities together are at most 25, and all refills at most 5:
+
+| Apps in the account | `capacity` each | `refillPerMinute` each |
+| ------------------- | --------------- | ---------------------- |
+| 2                   | 12              | 2.5                    |
+| 4                   | 6               | 1.25                   |
+
+A preview with its own Worker name counts as an app. `hardPurge` spends calls of
+the account but is not counted in the budget.
+
+A refused call is logged as `revalidation failed`, with the tag count, what
+Cloudflare answered and `retryInMs`. A refused `hardPurge` throws instead. When
+changes have to wait for the budget, `revalidation waits for the purge budget`
+is logged once per wait, with `tags` and `delayMs`.
 
 ## Setup
 
@@ -344,8 +362,8 @@ before it had a newer version of something in it.
 - `defineData` throws in a static layout, root or slice: Waku renders those
   once, so later renders would not see the call and lose its tags. Make them
   `dynamic`. A static page may call it, and is then built with that data.
-- Purge and invalidate calls are limited per account to 5 a minute with a burst
-  of 25, 100 tags each. A full budget covers 10 flushes of 100 tags; after that
+- Purge and invalidate calls are limited [per account](#revalidation), 100 tags
+  each. A full default budget covers 10 flushes of 100 tags; after that
   revalidation is as slow as the refill.
 - A response carries at most 1000 tags, 16 KB of them together, counted as
   encoded. Tags match case-insensitively. What a `Cache-Tag` can not hold

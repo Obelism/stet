@@ -1,4 +1,5 @@
-// Purge and invalidate calls are limited per account: 5 a minute, 25 at once
+// Purge and invalidate calls are limited per account, on every plan: 5 a minute,
+// 25 at once
 export type PurgeBudget = { capacity: number; refillPerMinute: number }
 
 export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 20, refillPerMinute: 4 }
@@ -46,5 +47,9 @@ export function nextAlarm(
 	const earliest = rows.reduce((min, row) => Math.min(min, row.due), Infinity)
 	return Math.max(earliest, retryAt, tokensAt)
 }
+
+/** Whether `at`, from `nextAlarm`, is this late only because tokens are missing. */
+export const waitsForTokens = (rows: Pending[], at: number, retryAt: number, now: number) =>
+	at > now && at > retryAt && rows.some((row) => row.due < at)
 
 export const backoff = (failures: number) => Math.min(MAX_BACKOFF_MS, 5000 * 2 ** (failures - 1))

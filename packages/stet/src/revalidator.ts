@@ -17,6 +17,7 @@ import {
 	DEFAULT_PURGE_BUDGET,
 	nextAlarm,
 	refill,
+	waitsForTokens,
 	type Bucket,
 	type PurgeBudget,
 } from './schedule.ts'
@@ -28,6 +29,11 @@ export const setPurgeBudget = (value: PurgeBudget) => {
 	if (!(value.capacity >= CALLS_PER_FLUSH)) {
 		throw new Error(
 			'`purgeBudget.capacity` has to be at least 2: one flush takes 2 calls, so pages would never be purged',
+		)
+	}
+	if (!(value.refillPerMinute > 0)) {
+		throw new Error(
+			'`purgeBudget.refillPerMinute` has to be above 0: an empty budget would never refill, so pages would stop being purged',
 		)
 	}
 	budget = value
@@ -54,6 +60,7 @@ export const settleSeconds = () => settleMs / 1000
  */
 export class Revalidator extends DurableObject {
 	private store = this.ctx.storage.kv as Store
+	private flushing = false
 
 	async enqueue(tags: string[]) {
 		this.ctx.storage.transactionSync(() => enqueueTags(this.store, tags, Date.now(), settleMs))
@@ -103,14 +110,19 @@ export class Revalidator extends DurableObject {
 			}
 			return
 		}
-		await flushTags(this.store, {
-			budget,
-			now: Date.now,
-			windowMs: settleMs,
-			sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-			invalidate: (target) => dataCache().invalidate(target),
-			purge: (target) => appCache().purge(target),
-		})
+		this.flushing = true
+		try {
+			await flushTags(this.store, {
+				budget,
+				now: Date.now,
+				windowMs: settleMs,
+				sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+				invalidate: (target) => dataCache().invalidate(target),
+				purge: (target) => appCache().purge(target),
+			})
+		} finally {
+			this.flushing = false
+		}
 		await this.schedule()
 	}
 
@@ -123,15 +135,27 @@ export class Revalidator extends DurableObject {
 
 	private async schedule() {
 		const now = Date.now()
+		const rows = pendingRows(this.store)
+		const retryAt = this.store.get<number>('retryAt') ?? 0
 		const at = nextAlarm(
-			pendingRows(this.store),
+			rows,
 			refill(this.store.get<Bucket>('bucket'), budget, now),
 			budget,
-			this.store.get<number>('retryAt') ?? 0,
+			retryAt,
 			now,
 		)
 		if (at === undefined) {
 			return
+		}
+		const waitsUntil = this.store.get<number>('waitsUntil') ?? 0
+		// During a flush its own tags are still pending. The alarm asks again after it
+		if (!this.flushing && waitsUntil <= now && waitsForTokens(rows, at, retryAt, now)) {
+			this.store.put('waitsUntil', at)
+			console.warn({
+				message: 'revalidation waits for the purge budget',
+				tags: rows.length,
+				delayMs: at - now,
+			})
 		}
 		const current = await this.ctx.storage.getAlarm()
 		if (current === null || at < current) {

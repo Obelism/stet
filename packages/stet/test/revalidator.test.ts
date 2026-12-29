@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { entrypoints } from '../src/env.ts'
 import type { Proposal } from '../src/hold.ts'
 import { Revalidator } from '../src/revalidator.ts'
 import { DurableObject } from './cloudflare-workers.ts'
 import { memoryStore } from './memory-store.ts'
+
+vi.mock(import('../src/env.ts'), async (original) => ({
+	...(await original()),
+	isUncachedRuntime: () => false,
+}))
 
 const WINDOW = 30_000
 
@@ -72,5 +78,74 @@ describe('the budget of a second purge', () => {
 		revalidator.store.put('bucket', { tokens, at: 0 })
 		await revalidator.it.repurge(['a'])
 		expect(revalidator.it.stats().pending).toBe(queued)
+	})
+})
+
+describe('a wait for the purge budget', () => {
+	const waits = (delayMs: number, tags: number) => ({
+		message: 'revalidation waits for the purge budget',
+		tags,
+		delayMs,
+	})
+	beforeEach(() => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {})
+	})
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('is logged once, and a later one again', async () => {
+		const revalidator = object()
+		revalidator.store.put('bucket', { tokens: 0, at: 0 })
+		await revalidator.it.enqueue(['a', 'b'])
+		expect(console.warn).toHaveBeenCalledExactlyOnceWith(waits(30_000, 2))
+
+		vi.setSystemTime(5000)
+		await revalidator.it.enqueue(['c'])
+		expect(console.warn).toHaveBeenCalledOnce()
+
+		vi.setSystemTime(30_000)
+		revalidator.store.put('bucket', { tokens: 0, at: 30_000 })
+		await revalidator.it.enqueue(['d'])
+		expect(console.warn).toHaveBeenCalledTimes(2)
+		expect(console.warn).toHaveBeenLastCalledWith(waits(30_000, 4))
+	})
+
+	it('does not count the tags of a flush that is under way', async () => {
+		const revalidator = object()
+		const purgeable = {
+			fetch: async () => new Response(),
+			invalidate: async () => {
+				await revalidator.it.enqueue(['late'])
+			},
+			purge: async () => {},
+		}
+		Object.assign(entrypoints, { Data: () => purgeable, App: () => purgeable })
+		revalidator.store.put('bucket', { tokens: 2, at: 0 })
+		await revalidator.it.enqueue(['a', 'b'])
+		vi.setSystemTime(1000)
+		const flushed = revalidator.it.alarm()
+		await vi.advanceTimersByTimeAsync(1000)
+		await flushed
+		expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ message: 'revalidation waits for the purge budget', tags: 1 }),
+		)
+	})
+
+	it('is not logged with tokens to spare, however late the tags are', async () => {
+		const revalidator = object()
+		await revalidator.it.enqueue(['a'])
+		vi.setSystemTime(10_000)
+		await revalidator.it.enqueue(['b'])
+		expect(console.warn).not.toHaveBeenCalled()
+	})
+
+	it('is not logged when a back off decides', async () => {
+		const revalidator = object()
+		revalidator.store.put('retryAt', 40_000)
+		revalidator.store.put('bucket', { tokens: 0, at: 0 })
+		await revalidator.it.enqueue(['a'])
+		expect(revalidator.alarm()).toBe(40_000)
+		expect(console.warn).not.toHaveBeenCalled()
 	})
 })
