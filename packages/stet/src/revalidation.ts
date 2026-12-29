@@ -227,7 +227,7 @@ export async function flushTags(store: Store, effects: Effects) {
 	store.delete('failures')
 	store.delete('retryAt')
 	// The rest of a backlog does not wait
-	if (changed.length && !plan.more) {
+	if (changed.length && !plan.changesLeft) {
 		store.put('lastFlushAt', startedAt)
 	}
 	const early: { tag: string; changedAt: number }[] = []

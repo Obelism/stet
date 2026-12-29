@@ -12,6 +12,7 @@ import {
 import { setSettle, settleSeconds } from '../src/revalidator.ts'
 import {
 	backoff,
+	CALLS_PER_FLUSH,
 	DEFAULT_PURGE_BUDGET,
 	FLUSH_DELAY_MS,
 	FLUSH_GAP_MS,
@@ -37,8 +38,8 @@ describe('schedule', () => {
 	})
 	it('takes at most 100 due tags, and everything beyond 500', () => {
 		expect(planFlush(rows(250), 2, 0, 0)?.batch).toHaveLength(100)
-		expect(planFlush(rows(100), 2, 0, 0)?.more).toBe(false)
-		expect(planFlush(rows(101), 2, 0, 0)?.more).toBe(true)
+		expect(planFlush(rows(100), 2, 0, 0)?.changesLeft).toBe(false)
+		expect(planFlush(rows(101), 2, 0, 0)?.changesLeft).toBe(true)
 		expect(planFlush(rows(500), 2, 0, 0)?.everything).toBe(false)
 		const all = planFlush(rows(501), 2, 0, 0)
 		expect(all?.everything).toBe(true)
@@ -264,10 +265,9 @@ describe('a tag that keeps changing', () => {
 	it.each([300, 700, 1000, 3000])('keeps to the budget, changing every %ims', async (interval) => {
 		const times = every(interval, 600_000)
 		const { flushes, pending, calls } = await stream(times)
-		// What the bucket holds, and what refills until the last flush
-		expect(calls).toBeLessThanOrEqual(12 + (flushes.at(-1)! / 60_000) * 2.5)
-		// Two calls at the default refill
-		const refilled = 48_000
+		const { capacity, refillPerMinute } = DEFAULT_PURGE_BUDGET
+		expect(calls).toBeLessThanOrEqual(capacity + (flushes.at(-1)! / 60_000) * refillPerMinute)
+		const refilled = (CALLS_PER_FLUSH / refillPerMinute) * 60_000
 		const gaps = flushes.map((at, i) => at - (flushes[i - 1] ?? 0))
 		expect(Math.max(...gaps)).toBeLessThanOrEqual(refilled + BOUND)
 		expect(Math.max(...waits(times, flushes))).toBeLessThanOrEqual(refilled + BOUND)

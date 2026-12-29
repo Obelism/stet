@@ -39,7 +39,7 @@ export function planFlush(rows: Pending[], tokens: number, notBefore: number, no
 		.sort((a, b) => a.due - b.due)
 	const everything = due.length > EVERYTHING_ABOVE
 	const batch = everything ? due : due.slice(0, 100)
-	return { everything, batch, more: due.slice(batch.length).some((row) => !row.again) }
+	return { everything, batch, changesLeft: due.slice(batch.length).some((row) => !row.again) }
 }
 
 export function nextAlarm(
