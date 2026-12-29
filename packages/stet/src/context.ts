@@ -7,6 +7,9 @@ export type Collector = {
 	settling: boolean
 	removed: boolean
 	renderError: boolean
+	noStore: boolean
+	/** The shortest `cacheFor()` of the render. */
+	cacheFor?: number
 	/** What each data read of the render answered. */
 	reads: string[]
 }
@@ -17,6 +20,7 @@ export const createCollector = (): Collector => ({
 	settling: false,
 	removed: false,
 	renderError: false,
+	noStore: false,
 	reads: [],
 })
 
