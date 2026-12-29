@@ -74,3 +74,51 @@ describe('the budget of a second purge', () => {
 		expect(revalidator.it.stats().pending).toBe(queued)
 	})
 })
+
+describe('a wait for the purge budget', () => {
+	const waits = (delayMs: number, tags: number) => ({
+		message: 'revalidation waits for the purge budget',
+		tags,
+		delayMs,
+	})
+	beforeEach(() => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {})
+	})
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	it('is logged once, and a later one again', async () => {
+		const revalidator = object()
+		revalidator.store.put('bucket', { tokens: 0, at: 0 })
+		await revalidator.it.enqueue(['a', 'b'])
+		expect(console.warn).toHaveBeenCalledExactlyOnceWith(waits(30_000, 2))
+
+		vi.setSystemTime(5000)
+		await revalidator.it.enqueue(['c'])
+		expect(console.warn).toHaveBeenCalledOnce()
+
+		vi.setSystemTime(30_000)
+		revalidator.store.put('bucket', { tokens: 0, at: 30_000 })
+		await revalidator.it.enqueue(['d'])
+		expect(console.warn).toHaveBeenCalledTimes(2)
+		expect(console.warn).toHaveBeenLastCalledWith(waits(30_000, 4))
+	})
+
+	it('is not logged with tokens to spare, however late the tags are', async () => {
+		const revalidator = object()
+		await revalidator.it.enqueue(['a'])
+		vi.setSystemTime(10_000)
+		await revalidator.it.enqueue(['b'])
+		expect(console.warn).not.toHaveBeenCalled()
+	})
+
+	it('is not logged when a back off decides', async () => {
+		const revalidator = object()
+		revalidator.store.put('retryAt', 40_000)
+		revalidator.store.put('bucket', { tokens: 0, at: 0 })
+		await revalidator.it.enqueue(['a'])
+		expect(revalidator.alarm()).toBe(40_000)
+		expect(console.warn).not.toHaveBeenCalled()
+	})
+})

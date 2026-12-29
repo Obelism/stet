@@ -12,7 +12,7 @@ export async function purgeOwnCache(mode: 'purge' | 'invalidate', target: PurgeT
 	for (const options of calls) {
 		const result = await cache[mode](options)
 		if (!result.success) {
-			throw new Error(`Cache ${mode} failed: ${JSON.stringify(result.errors)}`)
+			throw new Error(`Cache ${mode} refused: ${JSON.stringify(result.errors)}`)
 		}
 	}
 }

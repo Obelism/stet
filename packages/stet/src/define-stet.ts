@@ -19,6 +19,14 @@ export type StetOptions = {
 	 * body only when answering.
 	 */
 	onRequest?: (request: Request, ctx: ExecutionContext) => GatewayResult | Promise<GatewayResult>
+	/**
+	 * How many purge and invalidate calls this app may make: `capacity` at once,
+	 * then `refillPerMinute`. Cloudflare allows 5 a minute with a burst of 25 for
+	 * the whole account, so when more apps or other Workers purge, divide it: all
+	 * capacities together at most 25, all refills at most 5. The default (20, 4 a
+	 * minute) takes nearly all of it. A flush takes 2 calls, so `capacity` is at
+	 * least 2.
+	 */
 	purgeBudget?: PurgeBudget
 	/**
 	 * Seconds after a change in which the source may still answer with the old

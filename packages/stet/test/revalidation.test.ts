@@ -115,6 +115,13 @@ describe('flushTags', () => {
 		effects.purge.mockRejectedValueOnce(new Error('rate limited'))
 		await flushAt(1000)
 		expect(pending().map(({ tag }) => tag)).toEqual(['a'])
+		expect(console.error).toHaveBeenLastCalledWith({
+			message: 'revalidation failed',
+			failures: 1,
+			tags: 1,
+			error: 'Error: rate limited',
+			retryInMs: 5000,
+		})
 
 		await flushAt(3000)
 		expect(steps).toEqual(['invalidate a'])
@@ -254,7 +261,7 @@ describe('a flush delayed past the settle window', () => {
 describe('purgeOwnCache', () => {
 	it('throws when Cloudflare refuses', async () => {
 		Object.assign(cache, { purge: async () => ({ success: false, errors: [{ code: 1 }] }) })
-		await expect(purgeOwnCache('purge', ['a'])).rejects.toThrow('purge failed')
+		await expect(purgeOwnCache('purge', ['a'])).rejects.toThrow('Cache purge refused: [{"code":1}]')
 	})
 	it('asks for everything by name', async () => {
 		const invalidate = vi.fn(async () => ({ success: true }))

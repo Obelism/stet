@@ -216,12 +216,14 @@ export async function flushTags(store: Store, effects: Effects) {
 	} catch (error) {
 		const failures = (store.get<number>('failures') ?? 0) + 1
 		store.put('failures', failures)
-		store.put('retryAt', effects.now() + backoff(failures))
+		const retryInMs = backoff(failures)
+		store.put('retryAt', effects.now() + retryInMs)
 		console.error({
 			message: 'revalidation failed',
 			failures,
 			tags: plan.batch.length,
 			error: String(error),
+			retryInMs,
 		})
 		return
 	}
