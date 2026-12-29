@@ -1,6 +1,6 @@
 // What can be told about an app by parsing its files.
 import { existsSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { parseSync } from 'vite'
 
 export const CLASSES = ['App', 'Data', 'Images', 'RateLimiter', 'Revalidator']
@@ -17,8 +17,13 @@ export const parse = (path: string, code: string) =>
 	parseSync(path, code, /\.[mc]?js$/.test(path) ? { lang: 'jsx' } : {})
 
 /** The file the Worker is built from, or nothing for the entry of the package. */
-export const workerFile = (root: string, source: string, main: string | undefined) =>
-	main ? resolve(root, main) : ownFile(source, 'worker')
+export function workerFile(root: string, source: string, main: string | undefined) {
+	// Waku writes its server entry as `main`, which Stet runs already
+	const isWaku =
+		main === 'waku/server-entry' ||
+		(!!main && /^waku\.server(?:\.[cm]?[jt]sx?)?$/.test(relative(source, resolve(root, main))))
+	return main && !isWaku ? resolve(root, main) : ownFile(source, 'worker')
+}
 
 /** Which of the package's classes a Worker entry exports. */
 export function exportedClasses(file: string | undefined) {

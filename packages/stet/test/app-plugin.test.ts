@@ -56,6 +56,16 @@ describe('what an app has', () => {
 	const imported = (code: string) =>
 		[...code.matchAll(/"([^"]+)"/g)].map(([, file]) => file!.replace(`${root}/`, ''))
 
+	it.each(['./src/waku.server', 'src/waku.server.tsx', 'waku/server-entry'])(
+		'does not take the server entry of Waku for a Worker: %s',
+		async (main) => {
+			await write('src/waku.server.tsx', 'export default {}')
+			expect(await load(WORKER_MAIN, main)).toContain('@obelism/stet/entry')
+			await write('src/worker.ts', 'export default {}')
+			expect(imported(await load(WORKER_MAIN, main))[0]).toBe('src/worker.ts')
+		},
+	)
+
 	it('finds data anywhere under the source folder, but not in tests or entries', async () => {
 		await write('src/lib/shop/server.ts')
 		await write('src/data/index.ts')

@@ -46,6 +46,8 @@ token the site runs on a small fixture: for the real text, put
 `CONTENT_DELIVERY_TOKEN` and `CONTENT_ENVIRONMENT` in `apps/docs/.dev.vars`.
 The content model is `apps/docs/content/content-model.json`.
 
+Do you have an app already? See [Add Stet to an existing app](docs/existing-app.md).
+
 ## How pages are cached
 
 A dynamic page is cached when it has a policy: an exported `pageCache`, or an
@@ -582,6 +584,13 @@ before it had a newer version of something in it.
   inside a cached page is cached with it.
 - `hardPurge(tags)` removes at once and skips the purge budget. See
   [Removing content](#removing-content).
+- With Workers Cache on, every request to the Worker is
+  [billed at the normal rate](https://developers.cloudflare.com/workers/cache/#pricing),
+  static assets and calls between Workers and entrypoints included, which are
+  otherwise free. See
+  [Billing](docs/existing-app.md#billing).
+- `wrangler dev` has no Workers Cache: `hardPurge` and queued revalidations fail
+  there.
 - With `placement` in `wrangler.jsonc` every request travels to that region, also
   one for a cached page: from Amsterdam to a Worker in Seattle a hit took about
   340 ms instead of 25. See

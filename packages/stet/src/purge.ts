@@ -5,6 +5,12 @@ import { chunkTags, encodeTag } from './tags.ts'
 
 /** Acts on the cache of the entrypoint it is called from. */
 export async function purgeOwnCache(mode: 'purge' | 'invalidate', target: PurgeTarget) {
+	// Local or deployed can't be told apart here, so this fails in both
+	if (typeof cache?.[mode] !== 'function') {
+		throw new Error(
+			'[stet] No Workers Cache here, nothing to purge. Under `wrangler dev` that is expected. Deployed, check the "cache" block of the Wrangler config: `npx @obelism/stet config` shows what Stet adds.',
+		)
+	}
 	const calls =
 		target === 'everything'
 			? [{ purgeEverything: true }]
