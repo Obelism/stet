@@ -16,6 +16,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run test:existing # builds apps/existing and runs it locally
 npm run test:tarball # when the package or Getting started changes
 ```
 

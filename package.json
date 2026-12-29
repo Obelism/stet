@@ -20,6 +20,8 @@
 		"content:check": "vitest run -c vitest.content.config.ts",
 		"test:content": "npm run content:fetch && npm run content:check",
 		"test:tarball": "node apps/docs/test/tarball.ts",
+		"pretest:existing": "npm run build -w @obelism/stet",
+		"test:existing": "node --test apps/existing/test/*.test.ts",
 		"e2e": "node --test --test-concurrency=1 e2e/*.test.ts",
 		"lint": "oxlint",
 		"format": "oxfmt --write .",
