@@ -11,7 +11,7 @@
 		"typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p e2e",
 		"predeploy": "npm run build --prefix ../../packages/stet",
 		"deploy": "waku build && wrangler deploy",
-		"e2e": "node --test --test-concurrency=1 e2e/*.test.ts"
+		"e2e": "node --env-file-if-exists=e2e/.env --test --test-concurrency=1 e2e/*.test.ts"
 	},
 	"dependencies": {
 		"@fontsource-variable/geist": "^6.0.0",
