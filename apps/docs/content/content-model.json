@@ -75,7 +75,7 @@
 					"name": "Body",
 					"type": "textarea",
 					"required": true,
-					"description": "The page as Markdown. Give a code block a file name with title=\"src/x.ts\" after the language. Raw HTML is shown as text."
+					"description": "The page as Markdown. Give a code block a file name with title=\"src/x.ts\" after the language. A quote starting with [!NOTE] or [!WARNING] is a note. A code block in the language timeline, with title=\"…\", draws its `name | detail | text` lines as a timeline and the other lines as its caption. Raw HTML is shown as text."
 				}
 			]
 		},

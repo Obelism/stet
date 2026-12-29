@@ -63,11 +63,6 @@
 	gap: 0.5rem;
 }
 
-.install,
-.samples {
-	--code: var(--page);
-}
-
 .visual {
 	display: flex;
 	align-items: center;
