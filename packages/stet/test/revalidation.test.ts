@@ -7,20 +7,25 @@ import {
 	flushTags,
 	markChanged,
 	markPurged,
+	pendingRows,
 } from '../src/revalidation.ts'
 import { setSettle, settleSeconds } from '../src/revalidator.ts'
 import {
 	backoff,
 	DEFAULT_PURGE_BUDGET,
+	FLUSH_DELAY_MS,
+	JOIN_MIN_MS,
 	nextAlarm,
 	planFlush,
 	refill,
+	type Bucket,
 	type Pending,
+	type PurgeBudget,
 } from '../src/schedule.ts'
 import { cache } from './cloudflare-workers.ts'
 import { memoryStore } from './memory-store.ts'
 
-const row = (tag: string, due = 0): Pending => ({ tag, due, version: 1 })
+const row = (tag: string, due = 0): Pending => ({ tag, due })
 const rows = (count: number) => Array.from({ length: count }, (_, i) => row(`t${i}`))
 
 describe('schedule', () => {
@@ -159,6 +164,137 @@ describe('flushTags', () => {
 		expect(steps).toEqual(['invalidate everything', 'purge everything'])
 		expect(effects.invalidate).toHaveBeenCalledTimes(1)
 		expect(store.get<number>('calls')).toBe(2)
+	})
+})
+
+/** Changes to one tag and the alarms they lead to, in the order the Durable Object sees them. */
+async function stream(times: number[], budget: PurgeBudget = DEFAULT_PURGE_BUDGET) {
+	const { store, effects, clock, enqueue, flushAt, pending } = harness()
+	effects.budget = budget
+	const flushes: number[] = []
+	const queue = [...times]
+	const change = () => {
+		clock.now = queue.shift()!
+		enqueue('a')
+	}
+	effects.invalidate.mockImplementation(async () => void flushes.push(clock.now))
+	effects.sleep = async (ms) => {
+		const end = clock.now + ms
+		while (queue.length && queue[0]! <= end) {
+			change()
+		}
+		clock.now = end
+	}
+	for (let events = 0; events < 10_000; events++) {
+		const at = nextAlarm(
+			pendingRows(store),
+			refill(store.get<Bucket>('bucket'), budget, clock.now),
+			budget,
+			store.get<number>('retryAt') ?? 0,
+			clock.now,
+		)
+		// A change due at the same time as the alarm goes first: the worse order
+		if (queue.length && (at === undefined || queue[0]! <= Math.max(at, clock.now))) {
+			change()
+		} else if (at !== undefined) {
+			await flushAt(Math.max(at, clock.now))
+		} else {
+			return { flushes, pending: pending() }
+		}
+	}
+	throw new Error('the alarm never ran out')
+}
+
+const every = (interval: number, duration = 60_000) =>
+	Array.from({ length: Math.floor(duration / interval) + 1 }, (_, i) => i * interval)
+
+/** How long each change waited for a flush that is late enough for it. */
+const waits = (times: number[], flushes: number[]) =>
+	times.map((time) => (flushes.find((at) => at >= time + JOIN_MIN_MS) ?? Infinity) - time)
+
+describe('a tag that keeps changing', () => {
+	const AMPLE = { capacity: 1000, refillPerMinute: 1000 }
+	// A flush just under JOIN_MIN_MS after a change sleeps FLUSH_DELAY_MS, and a
+	// change at its end makes the next one wait that long again
+	const BOUND = JOIN_MIN_MS + 2 * FLUSH_DELAY_MS
+
+	it('is flushed a second after the first of ten changes', async () => {
+		const { flushes } = await stream(every(700, 6300))
+		expect(flushes[0]).toBe(FLUSH_DELAY_MS)
+	})
+
+	it.each([300, 700, 1000])('is flushed at once, changing every %ims', async (interval) => {
+		const { flushes } = await stream(every(interval))
+		expect(flushes[0]).toBe(FLUSH_DELAY_MS)
+	})
+
+	it.each([300, 700, 1000])('flushes every change in time, every %ims', async (interval) => {
+		const times = every(interval)
+		const { flushes, pending } = await stream(times, AMPLE)
+		expect(Math.max(...waits(times, flushes))).toBeLessThanOrEqual(BOUND)
+		expect(pending).toEqual([])
+	})
+
+	it.each([300, 700, 1000])('keeps to the budget, changing every %ims', async (interval) => {
+		const times = every(interval)
+		const { flushes, pending } = await stream(times)
+		// Two calls at the default refill
+		const refilled = 30_000
+		const gaps = flushes.map((at, i) => at - (flushes[i - 1] ?? 0))
+		expect(Math.max(...gaps)).toBeLessThanOrEqual(refilled + BOUND)
+		expect(Math.max(...waits(times, flushes))).toBeLessThanOrEqual(refilled + BOUND)
+		expect(pending).toEqual([])
+	})
+
+	it('goes out with the others that changed during a flush', async () => {
+		const { effects, steps, enqueue, clock, flushAt, pending } = harness()
+		enqueue('a', 'b')
+		effects.sleep = async () => {
+			clock.now = 1200
+			enqueue('a')
+			clock.now = 1900
+			enqueue('b')
+			clock.now = 2000
+		}
+		await flushAt(1000)
+		expect(pending().map(({ due }) => due)).toEqual([2900, 2900])
+		steps.length = 0
+		effects.sleep = async () => {}
+		await flushAt(2900)
+		expect(steps).toEqual(['invalidate a,b', 'purge a,b'])
+		expect(pending()).toEqual([])
+	})
+
+	it('is flushed once for changes that waited for budget', async () => {
+		const { effects, steps, enqueue, clock, flushAt, pending } = harness()
+		effects.budget = { capacity: 2, refillPerMinute: 4 }
+		enqueue('first')
+		await flushAt(1000)
+		clock.now = 2000
+		enqueue('a')
+		clock.now = 20_000
+		enqueue('a')
+		expect(pending()).toMatchObject([{ tag: 'a', due: 3000 }])
+		steps.length = 0
+
+		await flushAt(100_000)
+		expect(steps).toEqual(['invalidate a', 'purge a'])
+		expect(pending()).toEqual([])
+	})
+
+	it('purges the pages once for a change to a tag awaiting its second purge', async () => {
+		const { store, steps, enqueue, clock, flushAt, pending } = harness()
+		enqueue('a')
+		await flushAt(1000)
+		enqueueAgain(store, ['a'], clock.now, WINDOW)
+		clock.now = 2500
+		enqueue('a')
+		expect(pending()).toEqual([{ tag: 'a', due: 3000, changedAt: 2500 }])
+		steps.length = 0
+
+		await flushAt(3000)
+		expect(steps).toEqual(['invalidate a', 'purge a'])
+		expect(pending()).toEqual([])
 	})
 })
 

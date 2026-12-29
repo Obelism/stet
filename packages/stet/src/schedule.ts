@@ -6,7 +6,7 @@ export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 20, refillPerMinute
 
 export type Bucket = { tokens: number; at: number }
 /** `again` purges a tag a second time, which is not a change. */
-export type Pending = { tag: string; due: number; version: number; again?: boolean }
+export type Pending = { tag: string; due: number; changedAt?: number; again?: boolean }
 
 export const FLUSH_DELAY_MS = 1000
 /** A flush that is about to start is not joined: the change needs its delay. */
