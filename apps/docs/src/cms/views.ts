@@ -20,6 +20,8 @@ export type DocSource = DocRow & { markdown: string }
 export type Doc = DocSource & { markdown: string; html: string; headings: Heading[] }
 
 export type Button = { label: string; href: string }
+const FIGURES = ['pages', 'data', 'tags', 'images'] as const
+export type Figure = (typeof FIGURES)[number]
 export type HomeBlock = { uid: string } & (
 	| {
 			type: 'hero'
@@ -37,7 +39,16 @@ export type HomeBlock = { uid: string } & (
 			heading: string
 			highlight: string
 			text: string
+			figure?: Figure
 			samples: { uid: string; html: string }[]
+	  }
+	| {
+			type: 'statement'
+			heading: string
+			struck: string
+			rest: string
+			text: string
+			note: string
 	  }
 	| {
 			type: 'points'
@@ -46,7 +57,14 @@ export type HomeBlock = { uid: string } & (
 			highlight: string
 			items: { uid: string; title: string; text: string }[]
 	  }
-	| { type: 'closing'; anchor: string; heading: string; text: string; button?: Button }
+	| {
+			type: 'closing'
+			anchor: string
+			heading: string
+			text: string
+			button?: Button
+			secondary?: Button
+	  }
 )
 export type Home = {
 	id: string
@@ -160,11 +178,22 @@ function toBlock(fields: Block, highlight: Highlight, id: Ids): HomeBlock | unde
 				heading,
 				highlight: highlighted,
 				text,
+				figure: FIGURES.find((figure) => figure === fields.figure),
 				samples: blocks(fields.samples).map((sample) => {
 					const { filename, language, code } = sample
 					const info = `${string(language)} title="${string(filename).replaceAll('"', '')}"`
 					return { uid: sample._uid, html: highlight(string(code), info) }
 				}),
+			}
+		case 'statement':
+			return {
+				type: 'statement',
+				uid,
+				heading,
+				struck: string(fields.struck),
+				rest: string(fields.rest),
+				text,
+				note: string(fields.note),
 			}
 		case 'points':
 			return {
@@ -186,6 +215,7 @@ function toBlock(fields: Block, highlight: Highlight, id: Ids): HomeBlock | unde
 				heading,
 				text,
 				button: button(fields.label, fields.link),
+				secondary: button(fields.secondaryLabel, fields.secondaryLink),
 			}
 	}
 }

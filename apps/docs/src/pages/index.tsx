@@ -24,7 +24,7 @@ export default async function HomePage({ query }: PageProps<'/'>) {
 			<main id="content" tabIndex={-1} className={styles.main}>
 				{live ? <LiveLanding {...live} /> : <Landing home={home} />}
 			</main>
-			<Footer />
+			<Footer wordmark />
 		</div>
 	)
 }

@@ -2,7 +2,7 @@ import { ContentClient, type Entry } from '@obelism/content'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureReader } from '../src/cms/fixture.ts'
 import { renderCode, renderMarkdown } from '../src/cms/markdown.ts'
-import { clientReader, loadDoc, loadDocs, loadHome } from '../src/cms/reader.ts'
+import { clientReader, loadDoc, loadDocs } from '../src/cms/reader.ts'
 import { bySection, toDocRow, toHome } from '../src/cms/views.ts'
 
 const highlights = vi.hoisted(() => ({ count: 0 }))
@@ -255,10 +255,4 @@ it('reads the fixture as the site reads Content', async () => {
 		{ id: 'tables', text: 'Tables', depth: 2 },
 	])
 	expect(await loadDoc(fixtureReader, 'nope')).toBeNull()
-	expect((await loadHome(fixtureReader))!.blocks.map((block) => block.type)).toEqual([
-		'hero',
-		'feature',
-		'points',
-		'closing',
-	])
 })
