@@ -1,0 +1,7 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"types": ["vite/client", "node", "@cloudflare/workers-types/experimental"]
+	},
+	"include": ["src", "test", "content-test", "waku.config.ts"]
+}

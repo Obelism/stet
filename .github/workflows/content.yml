@@ -1,0 +1,30 @@
+name: Published docs
+
+# A publish in Content runs no pull request checks, so the live docs are checked nightly
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  production:
+    if: github.repository == 'Obelism/stet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run content:fetch
+        env:
+          CONTENT_DELIVERY_TOKEN: ${{ secrets.CONTENT_PRODUCTION_DELIVERY_TOKEN }}
+          CONTENT_ENVIRONMENT: production
+      - run: npm run content:check

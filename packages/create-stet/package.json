@@ -1,0 +1,40 @@
+{
+	"name": "@obelism/create-stet",
+	"version": "0.1.0",
+	"description": "Start a Stet app: Waku on Cloudflare Workers.",
+	"keywords": [
+		"cloudflare",
+		"cloudflare-workers",
+		"create",
+		"stet",
+		"waku"
+	],
+	"homepage": "https://stet.obelism.studio",
+	"bugs": "https://github.com/Obelism/stet/issues",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Obelism/stet.git",
+		"directory": "packages/create-stet"
+	},
+	"bin": {
+		"create-stet": "./dist/index.js"
+	},
+	"files": [
+		"dist",
+		"template",
+		"template-static"
+	],
+	"type": "module",
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/versions.ts",
+		"prepack": "npm run build",
+		"typecheck": "tsc --noEmit"
+	},
+	"engines": {
+		"node": "^22.19.0 || ^24.0.0 || ^26.0.0"
+	}
+}

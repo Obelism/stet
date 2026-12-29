@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: A repository, or the files and commands that show it.
+    validations:
+      required: true
+  - type: input
+    id: stet
+    attributes:
+      label: Stet version
+    validations:
+      required: true
+  - type: input
+    id: waku
+    attributes:
+      label: Waku version
+    validations:
+      required: true
+  - type: input
+    id: wrangler
+    attributes:
+      label: Wrangler version
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+    validations:
+      required: true

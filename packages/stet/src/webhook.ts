@@ -1,0 +1,53 @@
+import { enqueueRevalidation } from './revalidator.ts'
+import { verifySignature } from './signature.ts'
+import { isValidTag } from './tags.ts'
+
+const MAX_BODY_BYTES = 1024 * 1024
+
+/** The whole body, or nothing if it is too large. Content-Length alone can lie. */
+async function readBody(request: Request) {
+	if (Number(request.headers.get('Content-Length')) > MAX_BODY_BYTES) {
+		return
+	}
+	const chunks: ArrayBuffer[] = []
+	let size = 0
+	for await (const chunk of request.body ?? []) {
+		size += chunk.byteLength
+		if (size > MAX_BODY_BYTES) {
+			return
+		}
+		chunks.push(new Uint8Array(chunk).buffer)
+	}
+	return new Blob(chunks).arrayBuffer()
+}
+
+export function createWebhook(options: {
+	secret: () => string
+	/** Only says what changed: the payload is never stored. */
+	tags: (payload: unknown, headers: Headers) => string[]
+	/** The request header that holds the signature. */
+	header: string
+}) {
+	return async (request: Request) => {
+		const body = await readBody(request)
+		if (!body) {
+			return new Response('Payload too large', { status: 413 })
+		}
+		if (!(await verifySignature(options.secret(), body, request.headers.get(options.header)))) {
+			return new Response('Invalid signature', { status: 401 })
+		}
+		let tags: string[]
+		try {
+			tags = options.tags(JSON.parse(new TextDecoder().decode(body)), request.headers)
+		} catch {
+			return new Response('Invalid payload', { status: 400 })
+		}
+		if (!tags.every(isValidTag)) {
+			return new Response('Invalid payload', { status: 400 })
+		}
+		if (tags.length) {
+			await enqueueRevalidation(tags)
+		}
+		return new Response('Accepted', { status: 202 })
+	}
+}

@@ -1,0 +1,7 @@
+{
+	"useTabs": true,
+	"singleQuote": true,
+	"semi": false,
+	"trailingComma": "all",
+	"ignorePatterns": ["probe/**", "docs/**", "**/pages.gen.ts", "**/worker-configuration.d.ts"]
+}

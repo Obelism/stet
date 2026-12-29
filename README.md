@@ -1,0 +1,379 @@
+# Obelism Stet
+
+Stet is an opinionated [Waku](https://waku.gg) 1.0.0-rc.8 setup for Cloudflare
+Workers: static, cached and dynamic pages, with a data cache that survives
+deploys and protects an unstable, rate-limited source.
+
+It is early: expect the API to change before 1.0, and it works with one Waku
+release candidate, pinned exactly.
+
+```sh
+npm create @obelism/stet@latest my-app
+```
+
+| Path                   | What                                              |
+| ---------------------- | ------------------------------------------------- |
+| `packages/stet`        | Stet, published as `@obelism/stet`                |
+| `packages/create-stet` | `npm create @obelism/stet`, and its template      |
+| `apps/docs`            | The landing page and docs, `waku-cf-poc-docs`     |
+| `apps/example`         | Waku app, Worker `waku-cf-poc-app`                |
+| `apps/shop`            | A Shopify storefront, `waku-cf-poc-shop`          |
+| `apps/source`          | Fake shop with a rate limit, `waku-cf-poc-source` |
+| `e2e`                  | Tests against the deployed Workers                |
+| `probe`                | Platform measurements the design rests on         |
+
+## Docs
+
+The docs are for people who use the package: https://stet.obelism.studio. Their
+text is in Obelism Content, and [`apps/docs`](apps/docs) is the site that shows
+it, built with the package. This file is for those who maintain it.
+
+[Getting started](https://stet.obelism.studio/docs/getting-started) ·
+[Project files](https://stet.obelism.studio/docs/project-files) ·
+[Pages](https://stet.obelism.studio/docs/pages) ·
+[Data](https://stet.obelism.studio/docs/data) ·
+[Revalidation](https://stet.obelism.studio/docs/revalidation) ·
+[Rate limited sources](https://stet.obelism.studio/docs/rate-limited-sources) ·
+[Images](https://stet.obelism.studio/docs/images) ·
+[Gateway hook](https://stet.obelism.studio/docs/gateway) ·
+[Deploying](https://stet.obelism.studio/docs/deploying) ·
+[Limits](https://stet.obelism.studio/docs/limits) ·
+[API](https://stet.obelism.studio/docs/api) ·
+[Shopify](https://stet.obelism.studio/docs/shopify)
+
+A change to the text is published in Content and needs no deploy. Without a
+token the site runs on a small fixture: for the real text, put
+`CONTENT_DELIVERY_TOKEN` and `CONTENT_ENVIRONMENT` in `apps/docs/.dev.vars`.
+The content model is `apps/docs/content/content-model.json`.
+
+## How pages are cached
+
+A dynamic page is cached when it has a policy: an exported `pageCache`, or an
+entry in `pages` of the app's `src/stet.ts`, which wins. `page-config.ts` reads the former from
+the AST, `page-plugin.ts` hands it to the Worker as `virtual:stet/pages`, and
+`routes.ts` has every route rule.
+
+A request for a cached page is rebuilt from scratch before it reaches the cache.
+The page is rendered completely before it is judged, and its `Cache-Tag` is the
+union of the tags of all data it used.
+
+Cached pages have an `ETag`, so a refresh is conditional: an unchanged page is a
+`304`, and a render that fails is a `503`, which leaves the good page in the
+cache. **A `304` only updates `Cache-Control`** (see
+`docs/platform-findings.md`), so the `ETag` covers the body, the
+`Cloudflare-CDN-Cache-Control` and the tags: when one of them changes, the page
+is sent whole. The `ETag` of data likewise differs per state.
+
+## Images
+
+An answer of the image route is held in memory to be checked before it is
+cached, so a failure half way still ends in the fallback, and nothing truncated
+is kept for a year. Hence the low `maxBytes`: at 1920 wide the largest image of
+the shop is 1.8 MB. `revision` only reaches the edge: a browser keeps what it
+has for that URL. The widths are fixed (`IMAGE_WIDTHS`), as the component and the
+route have to agree on them.
+
+The Cloudflare
+[rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+counts per location and only roughly: with a limit of 20 a minute, a burst of
+400 misses got 298 through. Concurrent requests for one uncached image are
+collapsed, so the `429` of one client might reach another that asked at the same
+moment. Field details and a source that can not resize are in
+[image sources](docs/image-sources.md).
+
+## Revalidation
+
+About a second after the first tag the `Revalidator` invalidates data, waits, and
+purges pages, once, for up to 100 tags with 2 calls. Purge calls are limited per
+account, so it keeps its own token bucket (20, refilled by 4 a minute). Above 500
+due tags it invalidates and purges everything, which keeps stale data to fall
+back on. A failed call keeps the tags and backs off.
+
+## Setup
+
+Node 26. The package itself also builds apps with Node 22.19 and 24.
+
+```sh
+npm ci # also builds the package
+npm run typecheck && npm test && npm run lint && npm run format:check
+```
+
+The apps use the built package, `packages/stet/dist`. Their `dev`, `build`,
+`typecheck` and `deploy` scripts build it first; after editing it under a running
+dev server, run `npm run build -w @obelism/stet`.
+
+`npm run test:tarball` packs the package and follows "By hand" of Getting
+started with it, in a temporary folder. `npm run test:create` creates an app and a
+static one from the packed packages, then checks, builds and serves them.
+
+Local: put `ADMIN_TOKEN` and `WEBHOOK_SECRET` in `apps/example/.dev.vars`, then
+`npm run dev -w waku-cf-poc-app`. The source runs inside the same dev server.
+Run `npx waku router typegen` in the app after adding a page. The docs run with
+`npm run dev -w waku-cf-poc-docs`; it lives at
+https://stet.obelism.studio (`ORIGIN` in `apps/docs/src/site.ts`), and is
+`noindex` on `workers.dev`.
+
+First deploy, in your own account:
+
+```sh
+npx wrangler kv namespace create waku-cf-poc-data-fallback # id into wrangler.jsonc, over ours
+npx wrangler deploy --secrets-file <file with ADMIN_TOKEN> # in apps/source
+npm run build                                              # in the root
+npx wrangler deploy --secrets-file <file with both>        # in apps/example
+```
+
+Later: `npm run deploy`.
+
+## Tests
+
+| When                 | Command                                                                      |
+| -------------------- | ---------------------------------------------------------------------------- |
+| Every PR             | `npm run typecheck && npm test && npm run lint && npm run format:check`      |
+| Every PR, in CI      | also the builds, `test:tarball`, `test:create`                               |
+| After a stack of PRs | `npm run e2e`, in the root and in `apps/shop`, against a deploy of the stack |
+
+**The unit tests are the safety net**: holds, settling, undo, lists, `null`,
+flush timing, ETags and `304`s, page headers, routes and webhook tags, with fake
+time and stores, in seconds.
+
+The e2e tests keep only what needs Cloudflare: what Workers Cache does (hits,
+purges, `304`, stale answers), the Durable Objects under load, a redeploy, one
+change under an alternating source and the KV copy. For them, copy
+`e2e/.env.example` to `e2e/.env`. They redeploy the last build of the app, so do
+not edit while they run, and need `agent-browser`.
+
+An app needs `stet()` in `waku.config.ts` and the Durable Object lines in
+`wrangler.jsonc`. `fill-config.ts` adds the rest when it builds. Everything tied
+to version 1 of `@cloudflare/vite-plugin` is in `cloudflare-plugin.ts`.
+
+### A source in the same zone
+
+A Worker's `fetch()` to a hostname in its own zone skips the zone's Worker
+routes, unless it has the `global_fetch_strictly_public` compatibility flag. So
+an app on a custom domain, with its CMS or API behind a route in that zone,
+reaches another Worker or the origin instead of it. The same code works from
+`workers.dev`. Set the flag.
+
+Make sure `load` also throws on a "not found" that does not come from the source
+itself. A client that reads any 404 as `null` turns such a mistake into a result,
+which is cached for its full `maxAge`.
+
+## Security
+
+Every handle that is unknown is a new cache key, so requests for made up handles
+all reach the source, up to the rate limit, which they then use up for everyone.
+In production, put a per client rate limit (a WAF rule, or the rate limiting
+binding) on cached routes.
+
+### Settling
+
+A source can be eventually consistent: for a while after a change it answers
+old and new in turn, and a purge may well be followed by an old answer. So the
+`Revalidator` records each tag as changed the moment it is enqueued, and for
+`settle` seconds (`src/stet.ts`, 30 by default, at least 10) after that:
+
+- a result that carries the tag is cached for 15 seconds (`X-Data-State:
+  settling`), asked after its `load`,
+- a page that carries the tag, or was rendered from such a result, is cached for
+  1 second without `stale-while-revalidate`, asked after its render. So a page
+  as HTML and as navigation payload, and pages sharing a result, follow that
+  result within about a second. A burst still renders once. A degraded page
+  stays at 15 seconds, as its render may call the source.
+
+Whatever finishes after the enqueue is short-lived, and whatever finished before
+it was stored before the purge a second later. A flush that the budget or a back
+off delays records its tags again just before it purges. A render that was
+running during a purge has to finish within the window, which is why it can not
+be shorter than 10 seconds. Set `settle` above the longest the source has been
+seen to waver. During that time a shown page reloads its data every 15 seconds,
+and renders about once a second in each location.
+When the `Revalidator` can not be reached, everything counts as settling.
+With `debugDataReads` (`src/stet.ts`), such a page has an `X-Data-Reads`
+header: for each data it read, the state, the start of the ETag and the cache
+status.
+
+#### A new value is not followed by an old one
+
+While a result is settling, what was accepted for its name and arguments is held
+in a Durable Object of its own (the `Revalidator` class, under another name), and
+an answer that goes back is refused: the last accepted one is served instead.
+
+- **By version**, when the definition has one:
+  `versions: (result, args) => ({ 'product-1': result.updatedAt })`. An answer in
+  which any of them is older than already accepted is refused, so items of a list
+  that waver on their own do not come and go. A newer one is taken at once, also
+  when it says what was said before: that is a change that was undone.
+- **By content**, without versions or with equal ones: an answer that was already
+  replaced within the window is refused. What was served before the change comes
+  from the KV copy. Without a copy, "nothing" counts as replaced, so that a new
+  thing does not go missing again.
+
+Only use a version that is older on every older answer. One that moves without a
+visible change is harmless, one that lags behind what it versions is not.
+
+**One `null` is not believed.** When `load` answers `null` for something that
+was there, it is asked again half a second later. Unless that says `null` too,
+the previous answer stays, briefly, and the next read decides. A removal is so
+accepted when two loads in a row say it.
+
+A refresh that fails while settling is answered with what is held, so the cache
+does not keep an older entry. When the object can not be reached, the KV copy is
+left as it was.
+
+The hold ends `settle` seconds after the change it belongs to, a purge that was
+late does not move that, and later changes
+do not put that off. So **a change that is undone without a newer version shows
+when the hold ends**, and whatever the source says then is taken, old or not.
+`hardPurge` drops what is held.
+
+When an answer replaces another, the data with the changed tags is invalidated
+once more, if at least half the purge budget is left. That removes what other
+locations hold of the old answer. Their pages expire on their own. When the object can not be reached, the answer at hand is
+served and an error is logged.
+
+#### What can still show an old value after a new one
+
+| Why                                                                    | For how long                              |
+| ---------------------------------------------------------------------- | ----------------------------------------- |
+| One of HTML and navigation payload, or of two pages, is still cached   | about 1 s                                 |
+| Another location holds the older data                                  | 15 s, a few seconds with the second purge |
+| A render from the old answer that finishes after a newer one is cached | 1 s                                       |
+| The KV copy was behind when the hold began, and there are no versions  | until a newer answer, at most `settle`    |
+| The source still says old when the window ends                         | until the next change                     |
+| A removal, first read without a KV copy and with an old answer         | until the window ends                     |
+| `load` ran around the cache: `Data` did not run, or an uncached read   | as long as the source wavers              |
+| The hold object could not be reached                                   | as long as the source wavers              |
+
+Two pages that read different results can turn new at different moments, each
+without going back.
+
+A source that drops an item from a list for a while, without saying anything old
+about it, is not told apart from one that removed it. The shorter list is taken,
+and the longer one is then refused until the hold ends.
+
+This only works if a result can be recognised by its tags, also when it is the
+old answer, or `null`. So `tags(result, args)` has to give, **from `args`**, a
+tag that a change to the result is announced with: `product:${handle}` for a
+product that may not exist, a list-wide tag such as `products-index` for a list
+that a new item can join. The tags of the previous answer for the same
+arguments count too, from the KV copy, which is only a help: KV is eventually
+consistent and `null` results are not kept.
+
+## When an entrypoint does not run
+
+For the first seconds of a new Worker, a loopback call to `App` or `Data` can be
+answered with a `500` that neither wrote. Both mark their answers
+(`X-Entrypoint-Ran`, removed before the visitor sees it). On a 5xx without the
+mark, or a call that throws:
+
+- instead of `App`, the page is rendered without the page cache,
+- instead of `Data`, `load` runs in the rendering Worker, through the rate
+  limiter, and the page is cached as a degraded one.
+
+`Images` marks its answers the same way. On a 5xx without the mark, a call that throws,
+or a `400` for a request the gateway had accepted, the gateway makes the image
+itself, uncached and under the same rate limit.
+
+## Not built
+
+- Cache warming. Nothing fills the cache ahead of visitors.
+
+## Trade-offs
+
+- Pages are buffered before the first byte, to know whether they may be cached.
+  Cached pages do not stream.
+- A settling page lives a second, also one that lists hundreds of things: under
+  traffic it renders about once a second in each location for the whole window,
+  from cached data. A longer life would let HTML and navigation payload drift
+  apart by as much.
+- Pages are keyed by version: a deploy re-renders them all, from cached data.
+- Data is never served `stale-while-revalidate`, so the first request after an
+  invalidation waits for the source.
+- Static elements are only recognisable by a Waku warning, which
+  `static-element.ts` reads.
+- Render errors and `notFound` during client navigations are only visible
+  through Waku internals (a log line, the RSC payload). Waku is pinned and tests
+  cover both. Check them on every upgrade.
+- Search params that are not listed never reach the page on the server, but the
+  browser keeps them. A client component that renders them hydrates differently.
+
+## Removing content
+
+`hardPurge(tags)` is for what must not be shown again. It purges the data and
+the pages, and records the time of the removal for 31 days. A failing source is
+then never answered with a KV copy whose load started before the removal, or
+within the `settle` window after it, as a lagging source may still have had the
+old value. So until a load after the window succeeds, a failing source is a
+`503` for that data. For the window nothing with the tag is kept for when the
+source fails either, and a load under way during the removal is not cached.
+
+Removals are kept per tag, at most 50,000 (roughly 5 MB, all read by the first `hardPurge` of a day). Past
+that the oldest 5,000 or more become one time, and no copy from before it is
+used **for any key**, removed or not. A single `hardPurge` of more than 50,000
+tags so ends every fallback until the data is loaded again.
+
+It costs one `Revalidator` call and a purge of each entrypoint. When the call
+fails, the purges still happen and `hardPurge` throws: call it again, or the copy
+can come back.
+
+**After a rollout or a rollback during which you used it, run `hardPurge`
+again.** A `Revalidator` of a version without removal records drops them, and
+while a newer one serves older Workers, their pages are cached briefly.
+
+`revalidateTags` is for changes: the copy stays usable.
+
+A removed value can still appear:
+
+| Why                                                                      | For how long                              |
+| ------------------------------------------------------------------------ | ----------------------------------------- |
+| A load under way during the removal                                      | Once, to whoever asked for it             |
+| A lagging source answers without it, then with it again                  | As long as it does, unless `versions` [1] |
+| The source itself still has it                                           | Until it no longer does                   |
+| The `Revalidator` is out of reach while the source fails: copy is served | While both last, and the pages from it    |
+| It was removed by a `hardPurge` from before removals were recorded       | Up to 30 days, while the source fails     |
+| A response or page finished between its last check and the purge         | Its lifetime, `stale-if-error` if long    |
+| A tag that no answer for the key carries                                 | Not removed at all                        |
+
+[1] A removal drops what was held, so the old value is only refused if the answer
+before it had a newer version of something in it.
+
+## Limits
+
+- `defineData` throws in a static layout, root or slice: Waku renders those
+  once, so later renders would not see the call and lose its tags. Make them
+  `dynamic`. A static page may call it, and is then built with that data.
+- Purge and invalidate calls are limited per account to 5 a minute with a burst
+  of 25, 100 tags each. A full budget covers 10 flushes of 100 tags; after that
+  revalidation is as slow as the refill.
+- A response carries at most 1000 tags; tags are printable ASCII without spaces
+  or commas, and match case-insensitively.
+- While a deploy rolls out (about 20 seconds here), and during gradual
+  deployments, gateway and `App` can be on different versions. Pages are then not
+  cached.
+- A webhook costs one source call per cached value it touches, and another every
+  15 seconds that it is visited while settling. Each of those also asks the
+  value's hold object, with the whole result.
+- A change that alters an answer costs up to one more purge call, and with it
+  one more source call per value it touches that is visited.
+- One `Revalidator` object is asked on every data miss and every page render with
+  tags. It is in one place, and one object handles about a thousand requests a
+  second.
+- The KV copy is eventually consistent, and can be older than the last value
+  served from the cache.
+- Slices, server functions and API routes are never cached.
+- `hardPurge(tags)` removes at once and skips the purge budget. See
+  [Removing content](#removing-content).
+- `basePath` and `rscBase` have to be Waku's defaults.
+
+## Releases
+
+Raise the version in `packages/stet/package.json` and in
+`packages/create-stet/package.json` to the same, then make a GitHub release tagged
+`v<version>`, marked as a prerelease if the version is one.
+`.github/workflows/publish-npm.yml` publishes what is not on npm yet. The first
+version of each package is published by hand, `@obelism/stet` first.
+
+## License
+
+[MIT](LICENSE). `apps/shop` also carries [Vercel's notice](apps/shop/LICENSE),
+and the fonts and icons have their licenses next to them.

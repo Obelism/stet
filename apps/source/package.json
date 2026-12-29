@@ -1,0 +1,9 @@
+{
+	"name": "waku-cf-poc-source",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"typecheck": "wrangler types && tsc --noEmit",
+		"deploy": "wrangler deploy"
+	}
+}

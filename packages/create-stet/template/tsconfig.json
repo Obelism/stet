@@ -1,0 +1,4 @@
+{
+	"extends": "@obelism/stet/tsconfig.json",
+	"include": ["src", "waku.config.ts", "worker-configuration.d.ts"]
+}

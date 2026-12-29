@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Proposal } from '../src/hold.ts'
+import { Revalidator } from '../src/revalidator.ts'
+import { DurableObject } from './cloudflare-workers.ts'
+import { memoryStore } from './memory-store.ts'
+
+const WINDOW = 30_000
+
+function object() {
+	const { store, entries } = memoryStore()
+	let alarm: number | null = null
+	const ctx = {
+		storage: {
+			kv: store,
+			transactionSync: <T>(run: () => T) => run(),
+			getAlarm: async () => alarm,
+			setAlarm: async (at: number) => void (alarm = at),
+			deleteAll: async () => entries.clear(),
+		},
+	}
+	const Constructed = Revalidator as unknown as new (ctx: unknown) => Revalidator
+	return { it: new Constructed(ctx), store, entries, alarm: () => alarm }
+}
+
+const proposal = (id: string): Proposal => ({
+	answer: { id, etag: `"${id}"`, body: id, tags: ['t'], versions: {} },
+	until: Date.now() + WINDOW,
+	resetAt: 0,
+})
+
+beforeEach(() => {
+	vi.useFakeTimers({ now: 0 })
+})
+afterEach(() => {
+	vi.useRealTimers()
+})
+
+it('is a Durable Object', () => {
+	expect(object().it).toBeInstanceOf(DurableObject)
+})
+
+describe('an object holding an answer', () => {
+	it('keeps it until the hold ends, and then nothing', async () => {
+		const held = object()
+		await held.it.accept(proposal('a'))
+		expect(held.alarm()).toBe(WINDOW)
+		expect(held.it.held(0)?.body).toBe('a')
+
+		await held.it.alarm()
+		expect(held.entries.size).toBeGreaterThan(0)
+		vi.setSystemTime(WINDOW)
+		await held.it.alarm()
+		expect(held.entries.size).toBe(0)
+	})
+
+	it('sets no alarm when it asks for what was there before', async () => {
+		const held = object()
+		expect(await held.it.accept({ ...proposal('a'), withheld: true })).toMatchObject({
+			missing: true,
+		})
+		expect(held.alarm()).toBeNull()
+	})
+})
+
+describe('the budget of a second purge', () => {
+	it.each([
+		[10, 1],
+		[9, 0],
+	])('with %i tokens queues %i', async (tokens, queued) => {
+		const revalidator = object()
+		revalidator.store.put('changed:a', 0)
+		revalidator.store.put('bucket', { tokens, at: 0 })
+		await revalidator.it.repurge(['a'])
+		expect(revalidator.it.stats().pending).toBe(queued)
+	})
+})

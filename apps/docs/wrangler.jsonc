@@ -1,0 +1,44 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "waku-cf-poc-docs",
+	"compatibility_date": "2026-12-26",
+	"workers_dev": true,
+	"routes": [{ "pattern": "stet.obelism.studio", "custom_domain": true }],
+	// No line per request: a preview has its token in the address
+	"observability": { "enabled": true, "logs": { "invocation_logs": false } },
+	// How often a visitor may skip the cache with a preview token
+	"ratelimits": [
+		{ "name": "PREVIEW_LIMIT", "namespace_id": "8201", "simple": { "limit": 120, "period": 60 } },
+	],
+	"exports": {
+		"RateLimiter": { "type": "durable-object", "storage": "sqlite" },
+		"Revalidator": { "type": "durable-object", "storage": "sqlite" },
+	},
+	// Ids, not secrets. The tokens are secrets, or in `.dev.vars` locally
+	"vars": {
+		"CONTENT_SPACE_ID": "space_WOE6XU96OVKB5O0BY9HTEQRCSL",
+		"CONTENT_ENVIRONMENT": "production",
+	},
+	// `wrangler deploy` refuses without them
+	"secrets": { "required": ["CONTENT_DELIVERY_TOKEN", "CONTENT_WEBHOOK_SECRET"] },
+	"env": {
+		// `CLOUDFLARE_ENV=preview npm run deploy`: workers.dev only, on `develop`.
+		// Vars and secrets are not inherited
+		"preview": {
+			"name": "waku-cf-poc-docs",
+			"routes": [],
+			"ratelimits": [
+				{
+					"name": "PREVIEW_LIMIT",
+					"namespace_id": "8202",
+					"simple": { "limit": 120, "period": 60 },
+				},
+			],
+			"vars": {
+				"CONTENT_SPACE_ID": "space_WOE6XU96OVKB5O0BY9HTEQRCSL",
+				"CONTENT_ENVIRONMENT": "develop",
+			},
+			"secrets": { "required": ["CONTENT_DELIVERY_TOKEN", "CONTENT_WEBHOOK_SECRET"] },
+		},
+	},
+}

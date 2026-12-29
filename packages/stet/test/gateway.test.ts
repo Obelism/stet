@@ -1,0 +1,180 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withResponseHeaders } from '../src/gateway.ts'
+import { files } from './virtual-pages.ts'
+import { createWorker, type GatewayResult } from '../src/worker.ts'
+import { env, exports } from './cloudflare-workers.ts'
+
+// As deployed, where there is a cache. Vitest counts as dev
+vi.mock('../src/env.ts', async (original) => ({
+	...(await original<typeof import('../src/env.ts')>()),
+	isUncachedRuntime: () => false,
+}))
+
+files.push('./pages/a.tsx', './pages/b.tsx')
+const pages = {
+	'/a': { maxAge: 10, swr: 20, uncachedParams: (name) => name === 'x' },
+}
+const cached = {
+	'Cache-Control': 'public, max-age=0, must-revalidate',
+	'Cloudflare-CDN-Cache-Control': 'public, max-age=10',
+}
+const cookie = () => new Headers({ 'Set-Cookie': 'v=1' })
+
+let hook: (request: Request) => GatewayResult
+const appRequests: Request[] = []
+const assetPaths: string[] = []
+const fromApp = () => new Response('page', { headers: { ...cached, 'X-Entrypoint-Ran': '1' } })
+let app: (request: Request) => Promise<Response>
+const { handler } = createWorker({
+	waku: { fetch: async () => new Response('dynamic') },
+	pages,
+	onRequest: (request) => hook(request),
+})
+const call = (path: string, init?: RequestInit) =>
+	handler.fetch(new Request(`https://h${path}`, init), {}, {} as ExecutionContext)
+
+beforeAll(() => {
+	env.VERSION = { id: 'v' }
+	env.ASSETS = {
+		fetch: async (request: Request) => {
+			const { pathname } = new URL(request.url)
+			assetPaths.push(pathname)
+			return pathname === '/static'
+				? new Response('asset', { headers: cached })
+				: new Response(null, { status: 404 })
+		},
+	}
+	exports.App = () => ({
+		fetch: async (request: Request) => {
+			appRequests.push(request)
+			return app(request)
+		},
+	})
+})
+
+beforeEach(() => {
+	hook = () => undefined
+	app = async () => fromApp()
+	assetPaths.length = 0
+	appRequests.length = 0
+})
+
+describe('the App entrypoint', () => {
+	beforeAll(() => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {})
+	})
+
+	it('keeps its marker from the visitor', async () => {
+		const response = await call('/a')
+		expect(await response.text()).toBe('page')
+		expect(response.headers.has('X-Entrypoint-Ran')).toBe(false)
+		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBe('public, max-age=10')
+	})
+
+	it.each<[string, () => Promise<Response>]>([
+		['it did not run', async () => new Response(null, { status: 500 })],
+		['the call throws', () => Promise.reject(new Error('lost'))],
+	])('is rendered around when %s', async (_, broken) => {
+		app = broken
+		for (const path of ['/a', '/RSC/R/a.txt']) {
+			const response = await call(path)
+			expect([response.status, await response.text()]).toEqual([200, 'dynamic'])
+		}
+	})
+
+	it('has its redirect passed to the visitor, not followed to the target', async () => {
+		// As a binding does: a `follow` request gets the target's page
+		app = async (request) =>
+			request.redirect === 'follow'
+				? fromApp()
+				: new Response(null, {
+						status: 308,
+						headers: { Location: '/b', 'X-Entrypoint-Ran': '1' },
+					})
+		const response = await call('/a')
+		expect([response.status, response.headers.get('Location')]).toEqual([308, '/b'])
+	})
+
+	it('is believed when it ran and failed', async () => {
+		app = async () =>
+			new Response('Refresh failed', { status: 503, headers: { 'X-Entrypoint-Ran': '1' } })
+		const response = await call('/a')
+		expect([response.status, await response.text()]).toEqual([503, 'Refresh failed'])
+		expect(response.headers.has('X-Entrypoint-Ran')).toBe(false)
+	})
+})
+
+describe('the assets', () => {
+	it('are not asked for a route that renders on request', async () => {
+		for (const path of ['/a?x=1', '/RSC/R/a.txt?query=x%3D1']) {
+			expect(await (await call(path)).text()).toBe('dynamic')
+		}
+		expect(assetPaths).toEqual([])
+		await call('/b')
+		expect(assetPaths).toEqual(['/b'])
+	})
+})
+
+describe('an upgrade', () => {
+	// Node can not construct one
+	const upgrade = Object.create(Response.prototype, {
+		status: { value: 101 },
+		webSocket: { value: {} },
+	}) as Response
+
+	it('is returned as it is', async () => {
+		hook = () => upgrade
+		expect(await call('/a')).toBe(upgrade)
+		app = async () => upgrade
+		expect(withResponseHeaders(upgrade, cookie())).toBe(upgrade)
+	})
+})
+
+describe('onRequest', () => {
+	it('can answer a request itself', async () => {
+		hook = () => Response.json({ ok: true })
+		expect(await (await call('/a')).json()).toEqual({ ok: true })
+		expect(appRequests).toHaveLength(0)
+	})
+
+	it('adds a cookie after the cache, to a private response', async () => {
+		hook = () => ({ responseHeaders: cookie() })
+		const response = await call('/a', { headers: { cookie: 'x=1' } })
+		expect(await response.text()).toBe('page')
+		expect(response.headers.getSetCookie()).toEqual(['v=1'])
+		expect(response.headers.get('Cache-Control')).toBe('private, max-age=0, must-revalidate')
+		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
+		expect(appRequests.at(-1)!.headers.get('cookie')).toBeNull()
+	})
+
+	it('serves static pages from the assets', async () => {
+		hook = () => ({ responseHeaders: cookie() })
+		const response = await call('/static')
+		expect(await response.text()).toBe('asset')
+		expect(response.headers.getSetCookie()).toEqual(['v=1'])
+	})
+
+	it('leaves the response alone without headers to add', async () => {
+		hook = () => undefined
+		const response = await call('/other')
+		expect(await response.text()).toBe('dynamic')
+		expect(response.headers.get('Cache-Control')).toBeNull()
+	})
+
+	it('does not wait for a streamed body', async () => {
+		const stream = new ReadableStream({ start: () => {} })
+		const response = withResponseHeaders(new Response(stream), cookie())
+		expect(response.body).toBe(stream)
+	})
+
+	it.each([
+		[null, 'private'],
+		['no-store', 'private, no-store'],
+		['private, no-store', 'private, no-store'],
+		['public, max-age=60, s-maxage=600', 'private, max-age=60'],
+	])('makes %s private', (before, after) => {
+		const headers = new Headers(before ? { 'Cache-Control': before } : {})
+		const response = withResponseHeaders(new Response('', { headers }), cookie())
+		expect(response.headers.get('Cache-Control')).toBe(after)
+	})
+})

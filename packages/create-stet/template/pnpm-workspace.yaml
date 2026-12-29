@@ -1,0 +1,4 @@
+# Both unpack their binary in an install script
+allowBuilds:
+  esbuild: true
+  workerd: true

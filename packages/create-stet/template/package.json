@@ -1,0 +1,15 @@
+{
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "waku dev",
+		"build": "waku build",
+		"preview": "waku build && wrangler dev",
+		"deploy": "waku build && wrangler deploy",
+		"typecheck": "wrangler types && waku router typegen && tsc --noEmit"
+	},
+	"allowScripts": {
+		"esbuild": true,
+		"workerd": true
+	}
+}
