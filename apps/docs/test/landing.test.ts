@@ -109,6 +109,12 @@ describe('landing blocks', () => {
 		expect(rows('tags', 'pages', 'images')).toEqual([2, 1])
 	})
 
+	it('names the control that pauses the scene', () => {
+		const html = render([{ _uid: '1', _type: 'hero', heading: 'Hero' }])
+		expect(html).toContain('type="checkbox"')
+		expect(html).toContain('>Pause animation</span>')
+	})
+
 	it('shows the whole design from the fixture', async () => {
 		const { blocks } = (await loadHome(fixtureReader))!
 		expect(blocks.map((block) => (block.type === 'feature' ? block.figure : block.type))).toEqual([

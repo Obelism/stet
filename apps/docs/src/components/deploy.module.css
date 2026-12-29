@@ -6,6 +6,8 @@
 	--floor: 33, 31, 29;
 	--floor-edge: 64, 61, 57;
 	--ghost: 138, 132, 124;
+	/* Stage pixels between the two version labels */
+	--drop: 278;
 
 	position: absolute;
 	inset: 0;
@@ -126,10 +128,6 @@
 .feeds i {
 	width: calc(2 * var(--u));
 	height: calc(214 * var(--u));
-	background: repeating-linear-gradient(
-		#f8e9b0 0 calc(4.5 * var(--u)),
-		transparent 0 calc(10 * var(--u))
-	);
 	transform-origin: 0 0;
 	transform: translate3d(
 			calc(var(--x) * var(--u)),
@@ -137,6 +135,17 @@
 			calc(var(--z) * var(--u))
 		)
 		rotateX(-90deg);
+
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: repeating-linear-gradient(
+			#f8e9b0 0 calc(4.5 * var(--u)),
+			transparent 0 calc(10 * var(--u))
+		);
+		transform-origin: bottom;
+	}
 }
 
 .page {
@@ -189,6 +198,19 @@
 		font-weight: 500;
 		line-height: 1;
 	}
+
+	/* The ghost's strike, in ink while the card is still white */
+	b {
+		position: absolute;
+		top: calc(175.1 * var(--u));
+		left: calc(-14 * var(--u));
+		width: calc(263 * var(--u));
+		height: calc(3.8 * var(--u));
+		border-radius: 999px;
+		background: #171614;
+		transform-origin: 0 50%;
+		transform: rotate(-15deg) scaleX(0);
+	}
 }
 
 .ghost {
@@ -223,6 +245,14 @@
 .one {
 	top: calc(var(--top) - 427 * var(--u));
 	color: #d6d2cc;
+
+	span {
+		position: absolute;
+		top: 0;
+		left: 0;
+		white-space: nowrap;
+		opacity: 0;
+	}
 }
 
 .two {
@@ -235,12 +265,58 @@
 	color: #f8e9b0;
 }
 
+.pause {
+	position: absolute;
+	z-index: 1;
+	top: 0.5rem;
+	left: 0.5rem;
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	border: 1px solid rgb(var(--floor-edge));
+	border-radius: 999px;
+	background: #171614;
+	color: #f2f0ec;
+	cursor: pointer;
+
+	&::before {
+		content: '';
+		box-sizing: border-box;
+		width: 0.625rem;
+		height: 0.75rem;
+		border-inline: 3px solid;
+	}
+
+	&:has(input:checked)::before {
+		border: 0;
+		background: currentColor;
+		clip-path: polygon(0 0, 100% 50%, 0 100%);
+	}
+
+	&:hover {
+		background: rgb(var(--floor-edge));
+	}
+
+	&:has(input:focus-visible) {
+		outline: 2px solid rgb(var(--focus));
+		outline-offset: 2px;
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	.pause {
+		background: #2d2b28;
+	}
+}
+
 /* Beside the words from here, below them before */
 @media (max-width: 63.99rem) {
 	.figure {
 		--u: min(100cqw / 663, 100cqh / 877);
 		--left: max(88 * var(--u), 50% - 450 * var(--u));
 		--top: calc(50% + 147 * var(--u));
+		--drop: 288;
 	}
 
 	.one,
@@ -260,5 +336,246 @@
 
 	.stands {
 		top: calc(var(--top) + 102 * var(--u));
+	}
+}
+
+/*
+ * One loop: the still, a deploy that takes version 1 up to its outlines, version 2 from the
+ * data, the still. Cards trail each other, so both ends of every keyframe list are the still.
+ */
+.card,
+.card .layer,
+.page,
+.page b,
+.ghost,
+.feeds i::before,
+.one,
+.one s,
+.one span,
+.two {
+	animation: 10s cubic-bezier(0.65, 0, 0.35, 1) infinite backwards;
+	animation-delay: calc(var(--i, 0) * 150ms);
+}
+
+.card {
+	animation-name: card;
+}
+.card .layer {
+	animation-name: layer;
+}
+.page {
+	animation-name: page;
+}
+.page b {
+	animation-name: strike;
+}
+.ghost {
+	animation-name: ghost-move, ghost-fade;
+}
+.feeds i::before {
+	animation-name: feed;
+}
+.one {
+	animation-name: one;
+}
+.one s {
+	animation-name: one-struck;
+}
+.one span {
+	animation-name: one-plain;
+}
+.two {
+	animation-name: two;
+}
+
+.figure:has(input:checked) *,
+.figure:has(input:checked) *::before {
+	animation-play-state: paused;
+}
+
+/* Up with its outline, back down unseen, then lands */
+@keyframes card {
+	0%,
+	58% {
+		translate: 0 0 0;
+	}
+	68% {
+		translate: 0 0 calc(240 * var(--u));
+	}
+	68.1%,
+	73% {
+		translate: 0 0 calc(70 * var(--u));
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	82% {
+		translate: 0 0 calc(-3 * var(--u));
+	}
+	86%,
+	100% {
+		translate: 0 0 0;
+	}
+}
+@keyframes layer {
+	0%,
+	61% {
+		opacity: 1;
+	}
+	64%,
+	73% {
+		opacity: 0;
+	}
+	76%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes page {
+	0%,
+	62% {
+		opacity: 1;
+	}
+	67%,
+	73% {
+		opacity: 0;
+	}
+	75.5%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes strike {
+	0%,
+	51% {
+		transform: rotate(-15deg) scaleX(0);
+	}
+	56%,
+	68% {
+		transform: rotate(-15deg) scaleX(1);
+	}
+	68.1%,
+	100% {
+		transform: rotate(-15deg) scaleX(0);
+	}
+}
+/* 239: just above the face of its card, not in the same plane while both show */
+@keyframes ghost-move {
+	0%,
+	45% {
+		translate: 0 0 0;
+	}
+	46%,
+	58% {
+		translate: 0 0 calc(-239 * var(--u));
+	}
+	68%,
+	100% {
+		translate: 0 0 0;
+	}
+}
+@keyframes ghost-fade {
+	0%,
+	40% {
+		opacity: 1;
+	}
+	45%,
+	61% {
+		opacity: 0;
+	}
+	67%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes feed {
+	0%,
+	58% {
+		opacity: 1;
+		scale: 1 1;
+	}
+	61% {
+		opacity: 0;
+		scale: 1 1;
+	}
+	62%,
+	65.9% {
+		opacity: 0;
+		scale: 1 0;
+	}
+	66% {
+		opacity: 1;
+		scale: 1 0;
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	76%,
+	100% {
+		opacity: 1;
+		scale: 1 1;
+	}
+}
+@keyframes one {
+	0%,
+	45% {
+		translate: 0 0;
+	}
+	46%,
+	59% {
+		translate: 0 calc(var(--drop) * var(--u));
+	}
+	70%,
+	100% {
+		translate: 0 0;
+	}
+}
+@keyframes one-struck {
+	0%,
+	40% {
+		opacity: 1;
+	}
+	45%,
+	67% {
+		opacity: 0;
+	}
+	71%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes one-plain {
+	0%,
+	47% {
+		opacity: 0;
+	}
+	50%,
+	71% {
+		opacity: 1;
+	}
+	71.1%,
+	100% {
+		opacity: 0;
+	}
+}
+@keyframes two {
+	0%,
+	44% {
+		opacity: 1;
+	}
+	47%,
+	81% {
+		opacity: 0;
+	}
+	87%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.figure *,
+	.figure *::before {
+		animation: none !important;
+	}
+
+	.pause {
+		display: none;
 	}
 }

@@ -31,7 +31,8 @@ const ITEMS = [
 	},
 ]
 
-const at = (x: number, y = 0, z = 0) => ({ '--x': x, '--y': y, '--z': z }) as CSSProperties
+const at = (x: number, y = 0, z = 0, i?: number) =>
+	({ '--x': x, '--y': y, '--z': z, '--i': i }) as CSSProperties
 
 /** Flat layers, stacked into something with thickness. */
 const layers = (count: number, step: number) =>
@@ -59,13 +60,13 @@ export function Deploy({ caption }: { caption: string }) {
 					<div className={styles.feeds}>
 						{ITEMS.flatMap(({ name }, index) =>
 							[0.3, 0.5, 0.7].map((across) => (
-								<i key={name + across} style={at(index * PITCH + CARD * across, 120, 268)} />
+								<i key={name + across} style={at(index * PITCH + CARD * across, 120, 268, index)} />
 							)),
 						)}
 					</div>
 					<div className={styles.versionTwo}>
 						{ITEMS.map(({ name, shape }, index) => (
-							<div key={name} className={styles.card} style={at(index * PITCH, 0, 268)}>
+							<div key={name} className={styles.card} style={at(index * PITCH, 0, 268, index)}>
 								{layers(4, 3)}
 								<div className={styles.page} style={at(0, 0, 12)}>
 									<span>
@@ -76,6 +77,7 @@ export function Deploy({ caption }: { caption: string }) {
 									<i />
 									<i />
 									<code>/{name}</code>
+									<b />
 								</div>
 							</div>
 						))}
@@ -85,7 +87,7 @@ export function Deploy({ caption }: { caption: string }) {
 							<svg
 								key={name}
 								className={styles.ghost}
-								style={at(index * PITCH, 0, 520)}
+								style={at(index * PITCH, 0, 520, index)}
 								viewBox="0 0 226 286"
 							>
 								<rect width="226" height="286" rx="18" />
@@ -98,6 +100,7 @@ export function Deploy({ caption }: { caption: string }) {
 			</div>
 			<span className={styles.one} aria-hidden="true">
 				<s>Version 1</s>
+				<span>Version 1</span>
 			</span>
 			<span className={styles.two} aria-hidden="true">
 				Version 2
@@ -105,6 +108,10 @@ export function Deploy({ caption }: { caption: string }) {
 			<span className={styles.stands} aria-hidden="true">
 				Data
 			</span>
+			<label className={styles.pause} title="Pause animation">
+				<input type="checkbox" className="visually-hidden" />
+				<span className="visually-hidden">Pause animation</span>
+			</label>
 			{caption && <figcaption className="visually-hidden">{caption}</figcaption>}
 		</figure>
 	)
