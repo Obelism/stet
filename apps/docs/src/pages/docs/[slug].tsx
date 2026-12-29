@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { PageProps } from 'waku/router'
 import { requestNotFound, requestRedirect } from 'waku/router/server'
-import { Footer, Header } from '../../components/header.tsx'
+import { DocsHeader, Footer } from '../../components/header.tsx'
 import { Meta } from '../../components/meta.tsx'
 import { Numbers } from '../../components/numbers.tsx'
 import { Bridge } from '../../components/preview.tsx'
@@ -55,6 +55,7 @@ export default async function DocPage({ params: { slug }, query }: PageProps<'/d
 	if (!doc) {
 		return missing(slug, cms.redirects)
 	}
+	const section = docs[at]!.section
 	const previous = docs[at - 1]
 	const next = docs[at + 1]
 	return (
@@ -66,47 +67,65 @@ export default async function DocPage({ params: { slug }, query }: PageProps<'/d
 				noindex={doc.noindex}
 			/>
 			{cms.preview ? <Bridge /> : <Numbers />}
-			<Header current="docs" />
+			<link
+				rel="preload"
+				href="/fonts/GeistSerif-core.woff2"
+				as="font"
+				type="font/woff2"
+				crossOrigin=""
+			/>
+			<DocsHeader />
 			<div className={styles.layout}>
 				<nav className={styles.sidebar} aria-label="Docs">
 					<Sidebar docs={docs} current={slug} />
 				</nav>
 				<details className={styles.menu}>
-					<summary>All docs</summary>
+					<summary>
+						<span className={styles.current}>
+							{section && <>{section} </>}
+							<strong>{doc.title}</strong>
+						</span>
+						<span className={styles.all}>All docs</span>
+					</summary>
 					<nav aria-label="Docs">
 						<Sidebar docs={docs} current={slug} />
 					</nav>
 				</details>
-				<main id="content" tabIndex={-1} className={styles.article}>
-					<h1>{doc.title}</h1>
-					<div className={styles.prose} dangerouslySetInnerHTML={{ __html: doc.html }} />
-					{(previous || next) && (
-						<nav className={styles.pager} aria-label="Previous and next">
-							{previous && (
-								<a href={`/docs/${previous.slug}`} rel="prev" data-numbers-id="docs_previous">
-									<span>Previous</span>
-									{previous.title}
-								</a>
-							)}
-							{next && (
-								<a href={`/docs/${next.slug}`} rel="next" data-numbers-id="docs_next">
-									<span>Next</span>
-									{next.title}
-								</a>
-							)}
-						</nav>
-					)}
-				</main>
-				<nav className={styles.toc} aria-labelledby="on-this-page">
-					<p id="on-this-page">On this page</p>
-					<ul>
-						{doc.headings.map((heading) => (
-							<li key={heading.id} data-depth={heading.depth}>
-								<a href={`#${heading.id}`} dangerouslySetInnerHTML={{ __html: heading.text }} />
-							</li>
-						))}
-					</ul>
-				</nav>
+				<div className={styles.page}>
+					<main id="content" tabIndex={-1} className={styles.article}>
+						<div className={styles.intro}>
+							<h1>{doc.title}</h1>
+							{doc.description && <p>{doc.description}</p>}
+						</div>
+						<div className={styles.prose} dangerouslySetInnerHTML={{ __html: doc.html }} />
+						{(previous || next) && (
+							<nav className={styles.pager} aria-label="Previous and next">
+								{previous && (
+									<a href={`/docs/${previous.slug}`} rel="prev" data-numbers-id="docs_previous">
+										<span>Previous</span>
+										{previous.title}
+									</a>
+								)}
+								{next && (
+									<a href={`/docs/${next.slug}`} rel="next" data-numbers-id="docs_next">
+										<span>Next</span>
+										{next.title}
+									</a>
+								)}
+							</nav>
+						)}
+					</main>
+					<nav className={styles.toc} aria-labelledby="on-this-page">
+						<p id="on-this-page">On this page</p>
+						<ul>
+							{doc.headings.map((heading) => (
+								<li key={heading.id} data-depth={heading.depth}>
+									<a href={`#${heading.id}`} dangerouslySetInnerHTML={{ __html: heading.text }} />
+								</li>
+							))}
+						</ul>
+					</nav>
+				</div>
 			</div>
 			<Footer />
 		</div>

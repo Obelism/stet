@@ -65,12 +65,68 @@ describe('markdown from an editor', () => {
 		expect(headings.map((heading) => heading.id)).toEqual(['same', 'same-1'])
 		expect(out).toContain('<div class="table" tabindex="0"><table>')
 		expect(out).toContain('aria-label="Copy a.ts"')
-		expect(out).toContain('--shiki-light:#')
+		expect(out).toContain('color:#F2A15B')
 	})
 
 	it('shows a language it has no grammar for as plain text', () => {
 		expect(renderCode('<b>', 'cobol')).toContain('cobol')
 		expect(renderCode('<b>', 'cobol')).not.toContain('<b>')
+	})
+})
+
+describe('notes and timelines', () => {
+	const html = (markdown: string) => renderMarkdown(markdown).html
+
+	it.each([
+		['NOTE', 'note', 'Note'],
+		['warning', 'warning', 'Watch out'],
+	])('renders a [!%s] quote as a note', (marker, kind, label) => {
+		const out = html(`> [!${marker}]\n> With \`code\`.\n>\n> - and a list`)
+		expect(out).toContain(`data-kind="${kind}" role="note" aria-label="${label}"`)
+		expect(out).toContain('<p>With <code>code</code>.</p>')
+		expect(out).toContain('<li>and a list</li>')
+		expect(out).not.toMatch(/\[!|<blockquote/)
+	})
+
+	it.each(['> [!TIP]\n> x', '> x [!NOTE]', '> [!NOTE] x', '> x'])(
+		'keeps %j an ordinary quote',
+		(markdown) => {
+			expect(html(markdown)).toContain('<blockquote>')
+			expect(html(markdown)).not.toContain('class="note"')
+		},
+	)
+
+	it('escapes what a note holds', () => {
+		const out = html('> [!NOTE]\n> <img src=x> [a](javascript:x)')
+		expect(out).not.toMatch(/<img|href=/)
+		expect(out).toContain('&lt;img')
+	})
+
+	const fence = (body: string, info = 'timeline title="When"') => `\`\`\`${info}\n${body}\n\`\`\``
+
+	it('draws a timeline', () => {
+		const out = html(fence('`maxAge` | You set it | Served\nKV copy | 30 days | Left\nThe `end`.'))
+		expect(out).toContain('<figure class="timeline" aria-label="When">')
+		expect(out.match(/<li /g)).toHaveLength(2)
+		expect(out).toContain('<span class="timeline-name"><code>maxAge</code></span>')
+		expect(out).toContain('<p class="timeline-end">The <code>end</code>.</p>')
+	})
+
+	it.each(['no steps', 'a | b', '| a | b | c |', 'a |  | c', 'a | b | c\nd | e', ''])(
+		'shows the malformed timeline %j as code',
+		(body) => {
+			const out = html(fence(body))
+			expect(out).toContain('<figure class="code">')
+			expect(out).not.toContain('class="timeline"')
+		},
+	)
+
+	it('escapes what a timeline holds', () => {
+		const out = html(
+			fence('<b> | <i> | [a](javascript:x)\n<script> ![b](data:x)', 'timeline title="<img src=x>"'),
+		)
+		expect(out).not.toMatch(/<b>|<i>|<img|<script|href=|src="/)
+		expect(out).toContain('&lt;script&gt;')
 	})
 })
 

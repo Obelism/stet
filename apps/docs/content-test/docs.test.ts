@@ -171,29 +171,24 @@ describe.skipIf(!fetched)(`the docs in Content (${fetched?.environment})`, () =>
 	}
 
 	it('have code colours of at least 4.5:1', () => {
-		const css = read('src/styles/global.css')
-		const [light, dark] = css.split('@media (prefers-color-scheme: dark)')
-		const hex = (block: string, name: string) =>
+		const token = /--code: (\d+), (\d+), (\d+)/.exec(read('src/styles/global.css'))!
+		const background =
 			'#' +
-			new RegExp(`--${name}: (\\d+), (\\d+), (\\d+)`)
-				.exec(block)!
+			token
 				.slice(1)
 				.map((value) => Number(value).toString(16).padStart(2, '0'))
 				.join('')
-		// Code sits on the tile in docs and on the page inside a tile on the landing page
-		const themes = { light: light!, dark: dark! }
-		const html = JSON.stringify(home.blocks) + [...docs.values()].map((doc) => doc.html).join('')
-		for (const [theme, block] of Object.entries(themes)) {
-			const colors = new Set(
-				[...html.matchAll(new RegExp(`--shiki-${theme}:(#[0-9a-fA-F]{6})`, 'g'))].map((m) => m[1]!),
-			)
-			expect(colors.size).toBeGreaterThan(3)
-			for (const background of [hex(block, 'tile'), hex(block, 'page')]) {
-				for (const color of colors) {
-					const [a, b] = [luminance(color), luminance(background)].sort((x, y) => y - x)
-					expect((a! + 0.05) / (b! + 0.05), `${color} on ${background}`).toBeGreaterThanOrEqual(4.5)
-				}
-			}
+		const html =
+			home.blocks
+				.flatMap((block) =>
+					block.type === 'feature' ? block.samples.map((sample) => sample.html) : [],
+				)
+				.join('') + [...docs.values()].map((doc) => doc.html).join('')
+		const colors = new Set([...html.matchAll(/[";]color:(#[0-9a-fA-F]{6})/g)].map((m) => m[1]!))
+		expect(colors.size).toBeGreaterThan(3)
+		for (const color of colors) {
+			const [a, b] = [luminance(color), luminance(background)].sort((x, y) => y - x)
+			expect((a! + 0.05) / (b! + 0.05), `${color} on ${background}`).toBeGreaterThanOrEqual(4.5)
 		}
 	})
 })

@@ -40,28 +40,20 @@ export const c: number = 1 + (await d(\`e \${f}\`))
 export const G = () => <p className="h">{null}</p>`
 
 it('has code colours of at least 4.5:1', () => {
-	const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8')
-	const [light, dark] = css.split('@media (prefers-color-scheme: dark)')
-	const hex = (block: string, token: string) =>
+	const token = /--code: (\d+), (\d+), (\d+)/.exec(
+		readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8'),
+	)!
+	const background =
 		'#' +
-		new RegExp(`--${token}: (\\d+), (\\d+), (\\d+)`)
-			.exec(block)!
+		token
 			.slice(1)
 			.map((value) => Number(value).toString(16).padStart(2, '0'))
 			.join('')
-	// Code sits on the tile in docs and on the page inside a tile on the landing page
-	const themes = { light: light!, dark: dark! }
 	const html = renderCode(SAMPLE, 'tsx')
-	for (const [theme, block] of Object.entries(themes)) {
-		const colors = new Set(
-			[...html.matchAll(new RegExp(`--shiki-${theme}:(#[0-9a-fA-F]{6})`, 'g'))].map((m) => m[1]!),
-		)
-		expect(colors.size).toBeGreaterThan(3)
-		for (const background of [hex(block, 'tile'), hex(block, 'page')]) {
-			for (const color of colors) {
-				const [a, b] = [luminance(color), luminance(background)].sort((x, y) => y - x)
-				expect((a! + 0.05) / (b! + 0.05), `${color} on ${background}`).toBeGreaterThanOrEqual(4.5)
-			}
-		}
+	const colors = new Set([...html.matchAll(/[";]color:(#[0-9a-fA-F]{6})/g)].map((m) => m[1]!))
+	expect(colors.size).toBeGreaterThan(3)
+	for (const color of colors) {
+		const [a, b] = [luminance(color), luminance(background)].sort((x, y) => y - x)
+		expect((a! + 0.05) / (b! + 0.05), `${color} on ${background}`).toBeGreaterThanOrEqual(4.5)
 	}
 })

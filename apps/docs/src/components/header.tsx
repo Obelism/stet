@@ -13,7 +13,7 @@ export function Mark() {
 	)
 }
 
-export function Header({ current }: { current?: 'docs' }) {
+export function Header() {
 	return (
 		<header className={styles.header}>
 			<a className={styles.home} href="/">
@@ -21,7 +21,27 @@ export function Header({ current }: { current?: 'docs' }) {
 				<span>{NAME}</span>
 			</a>
 			<nav aria-label="Main">
-				<a href="/docs/getting-started" aria-current={current === 'docs' ? 'true' : undefined}>
+				<a href="/docs/getting-started">Docs</a>
+				<a href={GITHUB} data-numbers-id="header_github">
+					GitHub
+				</a>
+			</nav>
+		</header>
+	)
+}
+
+export function DocsHeader() {
+	return (
+		<header className={styles.docs}>
+			<a className={styles.lockup} href="/">
+				<picture>
+					<source srcSet="/obelism-wordmark-on-dark.svg" media="(prefers-color-scheme: dark)" />
+					<img src="/obelism-wordmark.svg" alt="Obelism" width="104" height="24" />
+				</picture>
+				<span>{NAME}</span>
+			</a>
+			<nav aria-label="Main">
+				<a className={styles.wide} href="/docs/getting-started" aria-current="true">
 					Docs
 				</a>
 				<a href={GITHUB} data-numbers-id="header_github">

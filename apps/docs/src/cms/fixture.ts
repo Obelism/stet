@@ -69,12 +69,14 @@ const docs = [
 		title: 'Getting started',
 		description: 'A stand-in page.',
 		order: 1,
-		body: `${NOTICE}\n\n## A heading\n\n\`\`\`ts title="src/pages/index.tsx"\nexport const answer = 42\n\`\`\`\n\nOn to [the next page](/docs/pages#tables).\n`,
+		section: 'Start',
+		body: `${NOTICE}\n\n## A heading\n\n\`\`\`ts title="src/pages/index.tsx"\nexport const answer = 42\n\`\`\`\n\nOn to [the next page](/docs/pages#tables).\n\n> [!NOTE]\n> A note, with \`code\` in it.\n\n> [!WARNING]\n> A warning.\n\n## A timeline\n\n\`\`\`timeline title="When the source stops answering"\n\`maxAge\` | You set it | Served without asking\n\`staleIfError\` | 7 days | The cache still has it\nKV copy | 30 days | The cache has nothing left\nAfter that, or without a copy, the call throws \`DataUnavailableError\`. Not to scale.\n\`\`\`\n`,
 	}),
 	entry('docs/pages', {
 		title: 'Pages',
 		description: 'Another stand-in page.',
 		order: 2,
+		section: 'Build',
 		body: '## Tables\n\n| A | B |\n| - | - |\n| 1 | 2 |\n',
 	}),
 ]
