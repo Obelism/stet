@@ -10,7 +10,7 @@ export type Pending = { tag: string; due: number; version: number; again?: boole
 export const FLUSH_DELAY_MS = 1000
 /** A flush that is about to start is not joined: the change needs its delay. */
 export const JOIN_MIN_MS = 500
-const CALLS_PER_FLUSH = 2
+export const CALLS_PER_FLUSH = 2
 export const EVERYTHING_ABOVE = 500
 const MAX_BACKOFF_MS = 300_000
 

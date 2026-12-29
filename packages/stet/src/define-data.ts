@@ -253,7 +253,9 @@ export function defineData<Args, Result>(
 				fittingTags(definition.tags(result, input))
 				return result as Result
 			} catch (error) {
-				// As in production, plus the reason: the overlay may not show the cause
+				// The overlay and Waku's log leave the cause out
+				console.error(error)
+				// As in production, plus the reason
 				throw new DataUnavailableError(`Data "${definition.name}" is unavailable: ${error}`, {
 					cause: error,
 				})

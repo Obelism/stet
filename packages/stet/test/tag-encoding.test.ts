@@ -18,9 +18,9 @@ vi.mock('../src/env.ts', async (load) => ({
 const RAW = ['product:café', 'a b,c', 'sale:50%']
 const ENCODED = ['product:caf%C3%A9', 'a%20b%2Cc', 'sale:50%']
 
-const enqueue = vi.fn(async (_: string[]) => {})
-const mark = vi.fn(async (_: string[]) => {})
-const purge = vi.fn(async (_: string[]) => {})
+const enqueue = vi.fn<(tags: string[]) => Promise<void>>(async () => {})
+const mark = vi.fn<(tags: string[]) => Promise<void>>(async () => {})
+const purge = vi.fn<(tags: string[]) => Promise<void>>(async () => {})
 
 beforeEach(() => {
 	runtime.uncached = false

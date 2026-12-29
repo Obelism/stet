@@ -178,28 +178,47 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		}
 	}
 
-	async function route(request: Request) {
-		if (!isUncachedRuntime() && !options.bypass?.(request)) {
-			const page = toPageRequest(request, pages)
-			if (page) {
-				const response = await cached(page.request)
-				if (response) {
-					return response
-				}
-			} else if (
-				env.ASSETS &&
-				(request.method === 'GET' || request.method === 'HEAD') &&
-				// A route with a policy renders on request, so it is never a file
-				!hasPolicy(request, pages)
-			) {
-				// With `run_worker_first`, static pages arrive here too
-				const asset = await env.ASSETS.fetch(request)
-				if (asset.status !== 404) {
-					return asset
-				}
+	/** With `run_worker_first`, what is served as a file arrives here too. */
+	async function staticFile(request: Request) {
+		if (
+			env.ASSETS &&
+			(request.method === 'GET' || request.method === 'HEAD') &&
+			// A route with a policy renders on request, so it is never a file
+			!hasPolicy(request, pages)
+		) {
+			const asset = await env.ASSETS.fetch(request)
+			if (asset.status !== 404) {
+				return asset
 			}
 		}
-		return waku.fetch(request, env)
+	}
+
+	/** Under `bypass` pages render live, so only a file that is not one is served. */
+	async function liveFile(request: Request) {
+		if (new URL(request.url).pathname.startsWith('/RSC/')) {
+			return
+		}
+		// A `304` would not say whether it is a page
+		const headers = new Headers(request.headers)
+		headers.delete('If-None-Match')
+		headers.delete('If-Modified-Since')
+		const file = await staticFile(new Request(request.url, { method: request.method, headers }))
+		if (file?.ok && !file.headers.get('Content-Type')?.startsWith('text/html')) {
+			return file
+		}
+	}
+
+	async function route(request: Request) {
+		const page = toPageRequest(request, pages)
+		if (isUncachedRuntime()) {
+			// Rebuilt without a cache too, so a page reads what it would when deployed
+			return waku.fetch(page && !options.bypass?.(request) ? page.request : request, env)
+		}
+		if (options.bypass?.(request)) {
+			return (await liveFile(request)) ?? waku.fetch(request, env)
+		}
+		const response = page ? await cached(page.request) : await staticFile(request)
+		return response ?? waku.fetch(request, env)
 	}
 
 	/** Cached by Workers Cache, per URL and format, across deployments. */
