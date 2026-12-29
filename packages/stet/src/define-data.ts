@@ -14,6 +14,7 @@ import {
 import { exportsLines } from './lifecycle.ts'
 import { deserialize, serialize, serializeArgs } from './serialize.ts'
 import { staticElementId } from './static-element.ts'
+import { encodeTag, fittingTags } from './tags.ts'
 import type { Versions } from './hold.ts'
 
 export type DataOptions<Args, Result> = {
@@ -229,6 +230,8 @@ export function defineData<Args, Result>(
 		versions: () => ({}),
 		staleIfError: 7 * 86_400,
 		...options,
+		tags: (result: unknown, args: unknown) =>
+			options.tags(result as Result, args as Args).map(encodeTag),
 	}
 	const file = register(definition)
 
@@ -245,7 +248,16 @@ export function defineData<Args, Result>(
 		}
 		const serialized = serializeArgs(args)
 		if (isUncachedRuntime()) {
-			return (await loadDirect(definition, serialized)).result as Result
+			try {
+				const { input, result } = await loadDirect(definition, serialized)
+				fittingTags(definition.tags(result, input))
+				return result as Result
+			} catch (error) {
+				// As in production, plus the reason: the overlay may not show the cause
+				throw new DataUnavailableError(`Data "${definition.name}" is unavailable: ${error}`, {
+					cause: error,
+				})
+			}
 		}
 		if (isStatic) {
 			throw new Error(

@@ -14,7 +14,7 @@ import type { Answer } from './hold.ts'
 import { FALLBACK_TTL } from './revalidation.ts'
 import { heldAnswer, holdAnswer, repurge, settleSeconds, settling } from './revalidator.ts'
 import { deserialize, matchesEtag, serialize, sha256 } from './serialize.ts'
-import { tagsFit } from './tags.ts'
+import { fittingTags } from './tags.ts'
 
 // Of a result that is likely wrong: a fallback, or one read while settling
 const SHORT_MAX_AGE = 15
@@ -212,10 +212,7 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 		try {
 			versions = definition.versions(result, input)
 			body = serialize(result)
-			tags = [...new Set(definition.tags(result, input))]
-			if (!tagsFit(tags)) {
-				throw new Error('Tags are invalid or exceed the Cache-Tag limits')
-			}
+			tags = fittingTags(definition.tags(result, input))
 		} catch (error) {
 			console.error({ message: 'data result rejected', data: name, error: String(error) })
 			return noStore(500, String(error))
