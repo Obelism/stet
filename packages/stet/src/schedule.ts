@@ -24,10 +24,13 @@ export function refill(bucket: Bucket | undefined, budget: PurgeBudget, now: num
 }
 
 export function planFlush(rows: Pending[], tokens: number, retryAt: number, now: number) {
-	const due = rows.filter((row) => row.due <= now).sort((a, b) => a.due - b.due)
-	if (!due.length || now < retryAt || tokens < CALLS_PER_FLUSH) {
+	if (!rows.some((row) => row.due <= now) || now < retryAt || tokens < CALLS_PER_FLUSH) {
 		return
 	}
+	// A change that had its delay goes along, or it would wait for this flush to end
+	const due = rows
+		.filter((row) => row.due <= now || (row.changedAt ?? Infinity) <= now - JOIN_MIN_MS)
+		.sort((a, b) => a.due - b.due)
 	const everything = due.length > EVERYTHING_ABOVE
 	return { everything, batch: everything ? due : due.slice(0, 100) }
 }

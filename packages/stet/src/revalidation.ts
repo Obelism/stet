@@ -33,6 +33,7 @@ export type Effects = {
 export const pendingRows = (store: Store) =>
 	Array.from(store.list<Pending>({ prefix: 'tag:' }), ([, row]) => row)
 
+const tagKey = (tag: string) => `tag:${tag}`
 // Cloudflare matches tags case-insensitively
 const changedKey = (tag: string) => `changed:${tag.toLowerCase()}`
 const purgedKey = (tag: string) => `purged:${tag.toLowerCase()}`
@@ -145,12 +146,12 @@ export function enqueueAgain(store: Store, tags: string[], now: number, windowMs
 			changedAt === undefined ||
 			changedAt <= now - windowMs ||
 			(store.get<number>(againKey(tag)) ?? -1) >= changedAt ||
-			store.get(`tag:${tag}`)
+			store.get(tagKey(tag))
 		) {
 			continue
 		}
 		store.put(againKey(tag), changedAt)
-		store.put<Pending>(`tag:${tag}`, { tag, due: now + FLUSH_DELAY_MS, again: true })
+		store.put<Pending>(tagKey(tag), { tag, due: now + FLUSH_DELAY_MS, again: true })
 	}
 }
 
@@ -161,10 +162,10 @@ export function enqueueTags(store: Store, tags: string[], now: number, windowMs:
 		.filter((row) => row.due - now >= JOIN_MIN_MS)
 		.reduce((min, row) => Math.min(min, row.due), now + FLUSH_DELAY_MS)
 	for (const tag of tags) {
-		const row = store.get<Pending>(`tag:${tag}`)
+		const row = store.get<Pending>(tagKey(tag))
 		// Never later, or a tag that keeps changing is never flushed
 		const earliest = row && !row.again ? Math.min(row.due, due) : due
-		store.put<Pending>(`tag:${tag}`, { tag, due: earliest, changedAt: now })
+		store.put<Pending>(tagKey(tag), { tag, due: earliest, changedAt: now })
 	}
 	if (pendingRows(store).length > EVERYTHING_ABOVE) {
 		store.put(EVERYTHING_KEY, now)
@@ -228,17 +229,17 @@ export async function flushTags(store: Store, effects: Effects) {
 	store.delete('retryAt')
 	const early: { tag: string; changedAt: number }[] = []
 	for (const { tag } of plan.batch) {
-		const changedAt = store.get<Pending>(`tag:${tag}`)?.changedAt
+		const changedAt = store.get<Pending>(tagKey(tag))?.changedAt
 		// Too soon after its latest change, or before it: it has to go out again
 		if (changedAt !== undefined && changedAt > startedAt - JOIN_MIN_MS) {
 			early.push({ tag, changedAt })
 		} else {
-			store.delete(`tag:${tag}`)
+			store.delete(tagKey(tag))
 		}
 	}
 	// Together, as each flush costs calls
 	const due = early.reduce((max, row) => Math.max(max, row.changedAt), 0) + FLUSH_DELAY_MS
 	for (const row of early) {
-		store.put<Pending>(`tag:${row.tag}`, { ...row, due })
+		store.put<Pending>(tagKey(row.tag), { ...row, due })
 	}
 }

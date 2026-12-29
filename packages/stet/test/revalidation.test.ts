@@ -218,15 +218,13 @@ describe('a tag that keeps changing', () => {
 	// change at its end makes the next one wait that long again
 	const BOUND = JOIN_MIN_MS + 2 * FLUSH_DELAY_MS
 
-	it('is flushed a second after the first of ten changes', async () => {
-		const { flushes } = await stream(every(700, 6300))
-		expect(flushes[0]).toBe(FLUSH_DELAY_MS)
-	})
-
-	it.each([300, 700, 1000])('is flushed at once, changing every %ims', async (interval) => {
-		const { flushes } = await stream(every(interval))
-		expect(flushes[0]).toBe(FLUSH_DELAY_MS)
-	})
+	it.each([300, 700, 1000])(
+		'is flushed a second after its first change, every %ims',
+		async (interval) => {
+			const { flushes } = await stream(every(interval))
+			expect(flushes[0]).toBe(FLUSH_DELAY_MS)
+		},
+	)
 
 	it.each([300, 700, 1000])('flushes every change in time, every %ims', async (interval) => {
 		const times = every(interval)
@@ -262,6 +260,26 @@ describe('a tag that keeps changing', () => {
 		effects.sleep = async () => {}
 		await flushAt(2900)
 		expect(steps).toEqual(['invalidate a,b', 'purge a,b'])
+		expect(pending()).toEqual([])
+	})
+
+	it('goes along with the flush of another tag just before its own', async () => {
+		const { effects, steps, enqueue, clock, flushAt, pending } = harness()
+		enqueue('a', 'b')
+		clock.now = 501
+		enqueue('a')
+		effects.sleep = async () => {
+			clock.now = 1998
+			enqueue('c')
+			clock.now = 1999
+			enqueue('b')
+			clock.now = 2000
+		}
+		await flushAt(1000)
+		steps.length = 0
+		effects.sleep = async () => {}
+		await flushAt(2998)
+		expect(steps).toEqual(['invalidate c,a,b', 'purge c,a,b'])
 		expect(pending()).toEqual([])
 	})
 
