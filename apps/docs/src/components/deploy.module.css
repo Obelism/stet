@@ -136,7 +136,6 @@
 		)
 		rotateX(-90deg);
 
-	/* Drawn from the data up */
 	&::before {
 		content: '';
 		position: absolute;
@@ -458,7 +457,7 @@
 		transform: rotate(-15deg) scaleX(0);
 	}
 }
-/* 239: just above the face of its card, never in the same plane */
+/* 239: just above the face of its card, not in the same plane while both show */
 @keyframes ghost-move {
 	0%,
 	45% {
