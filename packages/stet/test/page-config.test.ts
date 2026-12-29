@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readPageConfig } from '../src/page-config.ts'
-import { overlapWarnings, pageRoutes } from '../src/routes.ts'
+import { catchAllWarnings, overlapWarnings, pageRoutes } from '../src/routes.ts'
 
 const dynamic = "export const getConfig = async () => ({ render: 'dynamic' }) as const\n"
 const read = (code: string, file = './pages/a.tsx') =>
@@ -37,6 +37,8 @@ describe('readPageConfig', () => {
 	it.each([
 		['a call', 'life()', /has to be an object literal/],
 		['an imported object', 'life', /has to be an object literal/],
+		['a match', '{ maxAge: 1, swr: 1, match: (path) => true }', /`match` is a function.*`pages`/],
+		['a match method', '{ maxAge: 1, swr: 1, match() {} }', /`match` is a function.*`pages`/],
 		['a spread', '{ ...life, swr: 1 }', /only hold plain `key: value` pairs/],
 		['shorthand', '{ maxAge, swr: 1 }', /only hold plain/],
 		['a computed key', "{ ['maxAge']: 1, swr: 1 }", /only hold plain/],
@@ -170,6 +172,37 @@ describe('both ways', () => {
 		])
 		expect(overlapWarnings('src', { './pages/a.tsx': life }, { '/b': life })).toEqual([])
 		expect(overlapWarnings('src', { './pages/a.tsx': life })).toEqual([])
+	})
+})
+
+describe('a root catch-all without `match`', () => {
+	const life = { maxAge: 1, swr: 1 }
+	const files = ['./pages/[...slugs].tsx']
+	const warnings = [
+		'[stet] /[...slugs] has a cache policy for every path without a page of its own: what middleware answers is cached too, without cookies. Say which paths it covers with `match` in `pages` of src/stet.ts.',
+	]
+
+	it('is warned about, declared either way', () => {
+		const own = { './pages/[...slugs].tsx': life }
+		const listed = { '/[...slugs]': life }
+		expect(catchAllWarnings('src', pageRoutes(files, own))).toEqual(warnings)
+		expect(catchAllWarnings('src', pageRoutes(files, {}, listed))).toEqual(warnings)
+		expect(catchAllWarnings('src', pageRoutes(files, own, listed))).toEqual(warnings)
+	})
+
+	it('is not with `match`, nor is another route', () => {
+		const match = () => true
+		expect(
+			catchAllWarnings('src', pageRoutes(files, {}, { '/[...slugs]': { ...life, match } })),
+		).toEqual([])
+		expect(catchAllWarnings('src', pageRoutes(files, {}))).toEqual([])
+		const others = [
+			'./pages/docs/[...path].tsx',
+			'./pages/[lang]/[...rest].tsx',
+			'./pages/[id].tsx',
+		]
+		const policies = { '/docs/[...path]': life, '/[lang]/[...rest]': life, '/[id]': life }
+		expect(catchAllWarnings('src', pageRoutes(others, {}, policies))).toEqual([])
 	})
 })
 

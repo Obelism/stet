@@ -326,11 +326,8 @@ export function readPageConfig(file: string, path: string, code: string): PageCo
 		if (!key || property.shorthand) {
 			fail(property, `\`pageCache\` can only hold plain \`key: value\` pairs. ${USE_LIST}`)
 		}
-		if (key === 'uncachedParams') {
-			fail(
-				property,
-				`\`uncachedParams\` is a function, which \`pageCache\` can't hold. ${USE_LIST}`,
-			)
+		if (key === 'uncachedParams' || key === 'match') {
+			fail(property, `\`${key}\` is a function, which \`pageCache\` can't hold. ${USE_LIST}`)
 		}
 		if (!KEYS.includes(key!)) {
 			fail(property, `\`${key}\` is not part of a policy. The keys are ${KEYS.join(', ')}.`)

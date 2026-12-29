@@ -27,7 +27,13 @@ import { decidePageHeaders, withoutVaryOnEtags } from './page-headers.ts'
 import { PurgeableEntrypoint } from './purge.ts'
 import { setPurgeBudget, settling as settlingOf, setSettle } from './revalidator.ts'
 import { watchRenderErrors } from './render-errors.ts'
-import { hasPolicy, overlapWarnings, pageRoutes, toPageRequest } from './routes.ts'
+import {
+	catchAllWarnings,
+	hasPolicy,
+	overlapWarnings,
+	pageRoutes,
+	toPageRequest,
+} from './routes.ts'
 import { routeIntentStatus } from './rsc-intent.ts'
 import { matchesEtag, sha256 } from './serialize.ts'
 
@@ -53,7 +59,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 	const pages = pageRoutes(files, declared, options.pages)
 	// In `waku dev` and the build, not in production's logs
 	if (isUncachedRuntime()) {
-		for (const warning of overlapWarnings(srcDir, declared, options.pages)) {
+		for (const warning of [
+			...overlapWarnings(srcDir, declared, options.pages),
+			...catchAllWarnings(srcDir, pages),
+		]) {
 			console.warn(warning)
 		}
 	}
