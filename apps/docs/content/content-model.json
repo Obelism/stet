@@ -26,7 +26,7 @@
 					"apiId": "layout",
 					"name": "Sections",
 					"type": "blocks",
-					"allowedBlocks": ["hero", "feature", "points", "closing"],
+					"allowedBlocks": ["hero", "statement", "feature", "points", "closing"],
 					"description": "The sections of the page, from top to bottom."
 				}
 			]
@@ -83,7 +83,7 @@
 			"apiId": "hero",
 			"name": "Opening",
 			"kind": "block",
-			"description": "The top of the landing page: a large heading, two buttons, the install command and the deploy animation.",
+			"description": "The top of the landing page: a large heading, two buttons, the install command and a drawing of a deploy.",
 			"fields": [
 				{ "apiId": "heading", "name": "Heading", "type": "text", "required": true },
 				{
@@ -101,21 +101,49 @@
 					"apiId": "terminal",
 					"name": "Commands",
 					"type": "textarea",
-					"description": "Shown in a terminal window, one command per line."
+					"description": "Shown with a copy button over the drawing, one command per line."
 				},
 				{
 					"apiId": "caption",
-					"name": "Animation caption",
+					"name": "Drawing caption",
 					"type": "textarea",
-					"description": "The sentence under the deploy animation. The animation itself is part of the code."
+					"description": "Says what the deploy drawing shows, for people who can not see it. It is not visible. The drawing itself is part of the code."
+				}
+			]
+		},
+		{
+			"apiId": "statement",
+			"name": "Statement",
+			"kind": "block",
+			"description": "One sentence in very large type over three lines, the second struck out.",
+			"fields": [
+				{ "apiId": "heading", "name": "First line", "type": "text", "required": true },
+				{
+					"apiId": "struck",
+					"name": "Struck out line",
+					"type": "text",
+					"description": "Shown with a line through it."
+				},
+				{
+					"apiId": "rest",
+					"name": "Last line",
+					"type": "text",
+					"description": "Its first two words get dots under them."
+				},
+				{ "apiId": "text", "name": "Text", "type": "textarea", "description": "Beside the lines." },
+				{
+					"apiId": "note",
+					"name": "Note",
+					"type": "textarea",
+					"description": "A larger aside, such as what a word means."
 				}
 			]
 		},
 		{
 			"apiId": "feature",
-			"name": "Feature with code",
+			"name": "Feature",
 			"kind": "block",
-			"description": "A heading and a paragraph beside one or more code samples.",
+			"description": "A heading and a paragraph with a drawing or code samples.",
 			"fields": [
 				{
 					"apiId": "anchor",
@@ -133,6 +161,18 @@
 					"description": "Follows the heading in a softer colour."
 				},
 				{ "apiId": "text", "name": "Text", "type": "textarea", "required": true },
+				{
+					"apiId": "figure",
+					"name": "Drawing",
+					"type": "select",
+					"description": "Leave empty for code samples only. Data also shows the samples, the other drawings hide them. Tags and images sit side by side when one follows the other.",
+					"options": [
+						{ "label": "Kinds of pages", "value": "pages" },
+						{ "label": "Data when the source fails", "value": "data" },
+						{ "label": "Purging by tag", "value": "tags" },
+						{ "label": "Image sizes", "value": "images" }
+					]
+				},
 				{
 					"apiId": "samples",
 					"name": "Code samples",
@@ -207,7 +247,9 @@
 				{ "apiId": "heading", "name": "Heading", "type": "text", "required": true },
 				{ "apiId": "text", "name": "Text", "type": "textarea" },
 				{ "apiId": "label", "name": "Button", "type": "text" },
-				{ "apiId": "link", "name": "Button goes to", "type": "link" }
+				{ "apiId": "link", "name": "Button goes to", "type": "link" },
+				{ "apiId": "secondaryLabel", "name": "Second button", "type": "text" },
+				{ "apiId": "secondaryLink", "name": "Second button goes to", "type": "link" }
 			]
 		}
 	]

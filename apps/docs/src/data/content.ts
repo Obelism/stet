@@ -10,7 +10,7 @@ const MAX_AGE = 3600
 
 // Data outlives a deploy. Bump when `cms/markdown.ts` or `cms/views.ts` gives
 // another result for the same entry
-const VERSION = 4
+const VERSION = 5
 
 const changes = (rows: DocRow[]) => Object.fromEntries(rows.map((row) => [row.id, row.changedAt]))
 

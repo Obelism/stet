@@ -13,6 +13,14 @@ export function Mark() {
 	)
 }
 
+const Wordmark = () => (
+	<picture>
+		<source srcSet="/obelism-wordmark-on-dark.svg" media="(prefers-color-scheme: dark)" />
+		<img src="/obelism-wordmark.svg" alt="Obelism" width="104" height="24" />
+	</picture>
+)
+
+/** Over the hero's words on the landing page, when it opens with one. */
 export function Header() {
 	return (
 		<header className={styles.header}>
@@ -34,10 +42,7 @@ export function DocsHeader() {
 	return (
 		<header className={styles.docs}>
 			<a className={styles.lockup} href="/">
-				<picture>
-					<source srcSet="/obelism-wordmark-on-dark.svg" media="(prefers-color-scheme: dark)" />
-					<img src="/obelism-wordmark.svg" alt="Obelism" width="104" height="24" />
-				</picture>
+				<Wordmark />
 				<span>{NAME}</span>
 			</a>
 			<nav aria-label="Main">
@@ -52,10 +57,10 @@ export function DocsHeader() {
 	)
 }
 
-export function Footer() {
+export function Footer({ wordmark }: { wordmark?: boolean }) {
 	return (
-		<footer className={styles.footer}>
-			<a href="https://obelism.studio">Obelism</a>
+		<footer className={wordmark ? `${styles.footer} ${styles.ruled}` : styles.footer}>
+			<a href="https://obelism.studio">{wordmark ? <Wordmark /> : 'Obelism'}</a>
 			<a href="/docs/getting-started">Docs</a>
 			<a href={GITHUB} data-numbers-id="footer_github">
 				GitHub
