@@ -7,13 +7,15 @@ import {
 	flushTags,
 	markChanged,
 	markPurged,
-	pendingRows,
+	notBefore,
 } from '../src/revalidation.ts'
 import { setSettle, settleSeconds } from '../src/revalidator.ts'
 import {
 	backoff,
+	CALLS_PER_FLUSH,
 	DEFAULT_PURGE_BUDGET,
 	FLUSH_DELAY_MS,
+	FLUSH_GAP_MS,
 	JOIN_MIN_MS,
 	nextAlarm,
 	planFlush,
@@ -30,12 +32,14 @@ const rows = (count: number) => Array.from({ length: count }, (_, i) => row(`t${
 
 describe('schedule', () => {
 	it('starts full and refills up to the capacity', () => {
-		expect(refill(undefined, DEFAULT_PURGE_BUDGET, 0).tokens).toBe(20)
-		expect(refill({ tokens: 0, at: 0 }, DEFAULT_PURGE_BUDGET, 30_000).tokens).toBe(2)
-		expect(refill({ tokens: 19, at: 0 }, DEFAULT_PURGE_BUDGET, 600_000).tokens).toBe(20)
+		expect(refill(undefined, DEFAULT_PURGE_BUDGET, 0).tokens).toBe(12)
+		expect(refill({ tokens: 0, at: 0 }, DEFAULT_PURGE_BUDGET, 48_000).tokens).toBe(2)
+		expect(refill({ tokens: 11, at: 0 }, DEFAULT_PURGE_BUDGET, 600_000).tokens).toBe(12)
 	})
 	it('takes at most 100 due tags, and everything beyond 500', () => {
 		expect(planFlush(rows(250), 2, 0, 0)?.batch).toHaveLength(100)
+		expect(planFlush(rows(100), 2, 0, 0)?.changesLeft).toBe(false)
+		expect(planFlush(rows(101), 2, 0, 0)?.changesLeft).toBe(true)
 		expect(planFlush(rows(500), 2, 0, 0)?.everything).toBe(false)
 		const all = planFlush(rows(501), 2, 0, 0)
 		expect(all?.everything).toBe(true)
@@ -51,8 +55,8 @@ describe('schedule', () => {
 		const empty = { tokens: 0, at: 0 }
 		expect(nextAlarm([], full, DEFAULT_PURGE_BUDGET, 0, 0)).toBeUndefined()
 		expect(nextAlarm([row('a', 500)], full, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(500)
-		expect(nextAlarm([row('a')], empty, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(30_000)
-		expect(nextAlarm([row('a')], full, DEFAULT_PURGE_BUDGET, 40_000, 0)).toBe(40_000)
+		expect(nextAlarm([row('a')], empty, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(48_000)
+		expect(nextAlarm([row('a')], full, DEFAULT_PURGE_BUDGET, 50_000, 0)).toBe(50_000)
 	})
 	it('backs off further each time, to five minutes', () => {
 		expect([1, 2, 3, 20].map(backoff)).toEqual([5000, 10_000, 20_000, 300_000])
@@ -86,7 +90,15 @@ function harness() {
 		return flushTags(store, effects)
 	}
 	const pending = () => store.list<Pending>({ prefix: 'tag:' }).map(([, value]) => value)
-	return { store, steps, effects, clock, enqueue, changed, flushAt, pending }
+	const alarm = () =>
+		nextAlarm(
+			pending(),
+			refill(store.get<Bucket>('bucket'), effects.budget, clock.now),
+			effects.budget,
+			notBefore(store),
+			clock.now,
+		)
+	return { store, steps, effects, clock, enqueue, changed, flushAt, pending, alarm }
 }
 
 describe('flushTags', () => {
@@ -140,7 +152,7 @@ describe('flushTags', () => {
 		enqueue('a')
 		await flushAt(1000)
 		enqueue('b')
-		await flushAt(2000)
+		await flushAt(11_000)
 		enqueue('c')
 		expect(steps).toHaveLength(2)
 		expect(pending().map(({ tag }) => tag)).toEqual(['b', 'c'])
@@ -167,39 +179,57 @@ describe('flushTags', () => {
 	})
 })
 
-/** Changes to one tag and the alarms they lead to, in the order the Durable Object sees them. */
-async function stream(times: number[], budget: PurgeBudget = DEFAULT_PURGE_BUDGET) {
-	const { store, effects, clock, enqueue, flushAt, pending } = harness()
+/** Publishes and the alarms they lead to, in the order the Durable Object sees them. */
+async function stream(
+	times: number[],
+	budget: PurgeBudget = DEFAULT_PURGE_BUDGET,
+	{ tagOf = (() => 'a') as (i: number) => string, traffic = false } = {},
+) {
+	const { store, effects, clock, enqueue, flushAt, pending, alarm } = harness()
 	effects.budget = budget
 	const flushes: number[] = []
-	const queue = [...times]
-	const change = () => {
-		clock.now = queue.shift()!
-		enqueue('a')
+	/** When the pages of each tag were last purged. */
+	const purged = new Map<string, number>()
+	const queue = times.map((at, i) => ({ at, run: () => enqueue(tagOf(i)) }))
+	const next = () => {
+		const { at, run } = queue.shift()!
+		clock.now = at
+		run()
 	}
+	// A changed answer arrives just after the purge
+	const answer = (tags: string[]) => ({
+		at: clock.now + 500,
+		run: () => {
+			if (refill(store.get<Bucket>('bucket'), budget, clock.now).tokens >= budget.capacity / 2) {
+				enqueueAgain(store, tags, clock.now, WINDOW)
+			}
+		},
+	})
 	effects.invalidate.mockImplementation(async () => void flushes.push(clock.now))
+	effects.purge.mockImplementation(async (target) => {
+		const tags = target as string[]
+		tags.forEach((tag) => purged.set(tag, clock.now))
+		if (traffic) {
+			queue.push(answer(tags))
+			queue.sort((a, b) => a.at - b.at)
+		}
+	})
 	effects.sleep = async (ms) => {
 		const end = clock.now + ms
-		while (queue.length && queue[0]! <= end) {
-			change()
+		while (queue.length && queue[0]!.at <= end) {
+			next()
 		}
 		clock.now = end
 	}
 	for (let events = 0; events < 10_000; events++) {
-		const at = nextAlarm(
-			pendingRows(store),
-			refill(store.get<Bucket>('bucket'), budget, clock.now),
-			budget,
-			store.get<number>('retryAt') ?? 0,
-			clock.now,
-		)
+		const at = alarm()
 		// A change due at the same time as the alarm goes first: the worse order
-		if (queue.length && (at === undefined || queue[0]! <= Math.max(at, clock.now))) {
-			change()
+		if (queue.length && (at === undefined || queue[0]!.at <= Math.max(at, clock.now))) {
+			next()
 		} else if (at !== undefined) {
 			await flushAt(Math.max(at, clock.now))
 		} else {
-			return { flushes, pending: pending() }
+			return { flushes, pending: pending(), purged, calls: store.get<number>('calls') ?? 0 }
 		}
 	}
 	throw new Error('the alarm never ran out')
@@ -214,11 +244,10 @@ const waits = (times: number[], flushes: number[]) =>
 
 describe('a tag that keeps changing', () => {
 	const AMPLE = { capacity: 1000, refillPerMinute: 1000 }
-	// A flush just under JOIN_MIN_MS after a change sleeps FLUSH_DELAY_MS, and a
-	// change at its end makes the next one wait that long again
-	const BOUND = JOIN_MIN_MS + 2 * FLUSH_DELAY_MS
+	// Too late for one flush, a change waits for the next
+	const BOUND = FLUSH_GAP_MS + JOIN_MIN_MS
 
-	it.each([300, 700, 1000])(
+	it.each([300, 700, 1000, 3000])(
 		'is flushed a second after its first change, every %ims',
 		async (interval) => {
 			const { flushes } = await stream(every(interval))
@@ -226,18 +255,19 @@ describe('a tag that keeps changing', () => {
 		},
 	)
 
-	it.each([300, 700, 1000])('flushes every change in time, every %ims', async (interval) => {
+	it.each([300, 700, 1000, 3000])('flushes every change in time, every %ims', async (interval) => {
 		const times = every(interval)
 		const { flushes, pending } = await stream(times, AMPLE)
 		expect(Math.max(...waits(times, flushes))).toBeLessThanOrEqual(BOUND)
 		expect(pending).toEqual([])
 	})
 
-	it.each([300, 700, 1000])('keeps to the budget, changing every %ims', async (interval) => {
-		const times = every(interval)
-		const { flushes, pending } = await stream(times)
-		// Two calls at the default refill
-		const refilled = 30_000
+	it.each([300, 700, 1000, 3000])('keeps to the budget, changing every %ims', async (interval) => {
+		const times = every(interval, 600_000)
+		const { flushes, pending, calls } = await stream(times)
+		const { capacity, refillPerMinute } = DEFAULT_PURGE_BUDGET
+		expect(calls).toBeLessThanOrEqual(capacity + (flushes.at(-1)! / 60_000) * refillPerMinute)
+		const refilled = (CALLS_PER_FLUSH / refillPerMinute) * 60_000
 		const gaps = flushes.map((at, i) => at - (flushes[i - 1] ?? 0))
 		expect(Math.max(...gaps)).toBeLessThanOrEqual(refilled + BOUND)
 		expect(Math.max(...waits(times, flushes))).toBeLessThanOrEqual(refilled + BOUND)
@@ -258,28 +288,22 @@ describe('a tag that keeps changing', () => {
 		expect(pending().map(({ due }) => due)).toEqual([2900, 2900])
 		steps.length = 0
 		effects.sleep = async () => {}
-		await flushAt(2900)
+		await flushAt(11_000)
 		expect(steps).toEqual(['invalidate a,b', 'purge a,b'])
 		expect(pending()).toEqual([])
 	})
 
 	it('goes along with the flush of another tag just before its own', async () => {
-		const { effects, steps, enqueue, clock, flushAt, pending } = harness()
-		enqueue('a', 'b')
-		clock.now = 501
+		const { steps, enqueue, clock, flushAt, pending } = harness()
 		enqueue('a')
-		effects.sleep = async () => {
-			clock.now = 1998
-			enqueue('c')
-			clock.now = 1999
-			enqueue('b')
-			clock.now = 2000
-		}
 		await flushAt(1000)
+		clock.now = 2000
+		enqueue('c')
+		clock.now = 10_400
+		enqueue('b')
 		steps.length = 0
-		effects.sleep = async () => {}
-		await flushAt(2998)
-		expect(steps).toEqual(['invalidate c,a,b', 'purge c,a,b'])
+		await flushAt(11_000)
+		expect(steps).toEqual(['invalidate c,b', 'purge c,b'])
 		expect(pending()).toEqual([])
 	})
 
@@ -310,9 +334,110 @@ describe('a tag that keeps changing', () => {
 		expect(pending()).toEqual([{ tag: 'a', due: 3000, changedAt: 2500 }])
 		steps.length = 0
 
-		await flushAt(3000)
+		await flushAt(11_000)
 		expect(steps).toEqual(['invalidate a', 'purge a'])
 		expect(pending()).toEqual([])
+	})
+})
+
+describe('publishes in a burst', () => {
+	// The wait ends when the pages of the change are purged
+	const publish = async (count: number, interval: number, traffic: boolean) => {
+		const times = Array.from({ length: count }, (_, i) => i * interval)
+		const { calls, purged } = await stream(times, DEFAULT_PURGE_BUDGET, {
+			tagOf: (i) => `t${i}`,
+			traffic,
+		})
+		return { calls, wait: Math.max(...times.map((at, i) => purged.get(`t${i}`)! - at)) }
+	}
+
+	it.each([
+		[1, 0, 2, 2000],
+		[10, 1000, 4, 11_000],
+		[10, 3000, 8, 11_000],
+		// The budget merges two of these, the float of its refill adds the 1ms
+		[10, 15_000, 18, 26_001],
+	])(
+		'%i publishes %ims apart take %i calls, waiting %ims',
+		async (count, interval, calls, wait) => {
+			expect(await publish(count, interval, false)).toEqual({ calls, wait })
+		},
+	)
+
+	it.each([
+		[1, 0, 3, 2000],
+		[10, 1000, 5, 11_000],
+		[10, 3000, 8, 11_000],
+		[10, 15_000, 18, 41_001],
+	])(
+		'%i publishes %ims apart, visited, take %i calls, waiting %ims',
+		async (count, interval, calls, wait) => {
+			expect(await publish(count, interval, true)).toEqual({ calls, wait })
+		},
+	)
+})
+
+describe('the gap between flushes', () => {
+	beforeEach(() => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+	})
+
+	it('holds a second change until 10s after the last flush started', async () => {
+		expect((await stream([0, 2000])).flushes).toEqual([1000, 11_000])
+	})
+
+	it('lets a change after a quiet period out in a second', async () => {
+		expect((await stream([0, 30_000])).flushes).toEqual([1000, 31_000])
+	})
+
+	it('does not start at a failed flush', async () => {
+		const { effects, steps, enqueue, flushAt, alarm } = harness()
+		effects.purge.mockRejectedValueOnce(new Error('rate limited'))
+		enqueue('a')
+		await flushAt(1000)
+		expect(alarm()).toBe(7000)
+		steps.length = 0
+		await flushAt(7000)
+		expect(steps).toEqual(['invalidate a', 'purge a'])
+	})
+
+	const awaitingAgain = async () => {
+		const run = harness()
+		run.enqueue('a')
+		await run.flushAt(1000)
+		enqueueAgain(run.store, ['a'], run.clock.now, WINDOW)
+		run.steps.length = 0
+		return run
+	}
+
+	it('holds a second purge, which does not start one itself', async () => {
+		const { steps, enqueue, clock, flushAt, alarm } = await awaitingAgain()
+		expect(alarm()).toBe(11_000)
+		await flushAt(11_000)
+		expect(steps).toEqual(['invalidate a'])
+		clock.now = 11_500
+		enqueue('b')
+		expect(alarm()).toBe(12_500)
+	})
+
+	it('is all a publish waits while a second purge does', async () => {
+		const { steps, enqueue, clock, flushAt, alarm } = await awaitingAgain()
+		clock.now = 10_800
+		enqueue('b')
+		// Too late for this flush, which holds no change
+		await flushAt(alarm()!)
+		expect(steps).toEqual(['invalidate a'])
+		expect(alarm()).toBe(11_800)
+	})
+
+	it('is not between the batches of one backlog', async () => {
+		const times = [...Array<number>(250).fill(0), 5000]
+		const { flushes, calls, pending } = await stream(times, DEFAULT_PURGE_BUDGET, {
+			tagOf: (i) => `t${i}`,
+		})
+		expect(flushes).toEqual([1000, 2000, 3000, 13_000])
+		expect(calls).toBe(8)
+		expect(pending).toEqual([])
 	})
 })
 
@@ -439,13 +564,13 @@ describe('the second purge of a change', () => {
 		const run = await settled()
 		again(run, 'product:tee', 'products')
 		expect(run.pending()).toMatchObject([{ tag: 'product:tee', due: 2000 + 1000, again: true }])
-		await run.flushAt(10_000)
+		await run.flushAt(11_000)
 		again(run, 'product:tee')
 		expect(run.pending()).toEqual([])
 
-		run.clock.now = 11_000
+		run.clock.now = 13_000
 		run.enqueue('product:tee')
-		await run.flushAt(13_000)
+		await run.flushAt(21_000)
 		again(run, 'product:tee')
 		expect(run.pending()).toHaveLength(1)
 	})
@@ -455,7 +580,7 @@ describe('the second purge of a change', () => {
 		const run = await settled()
 		again(run, 'product:tee')
 		run.steps.length = 0
-		await run.flushAt(10_000)
+		await run.flushAt(11_000)
 		expect(run.steps).toEqual(['invalidate product:tee'])
 		expect(run.pending()).toEqual([])
 	})
@@ -465,7 +590,7 @@ describe('the second purge of a change', () => {
 		again(run, 'product:tee')
 		run.enqueue('product:mug')
 		run.steps.length = 0
-		await run.flushAt(10_000)
+		await run.flushAt(11_000)
 		expect(run.steps).toEqual(['invalidate product:tee,product:mug', 'purge product:mug'])
 	})
 

@@ -84,23 +84,40 @@ moment. Field details and a source that can not resize are in
 ## Revalidation
 
 About a second after the first tag the `Revalidator` invalidates data, waits, and
-purges pages, once, for up to 100 tags with 2 calls. Above 500 due tags it
+purges pages, once, for up to 100 tags with 2 calls. The next flush starts at
+least 10 seconds after the last one did, so a burst of publishes shares its
+calls. Changes that did not fit in the 100 go out right after,
+as far as the budget allows. Above 500 due tags it
 invalidates and purges everything, which keeps stale data to fall back on. A
 failed call keeps the tags and backs off.
 
+With the default budget, one new tag per publish:
+
+| Publishes      | Calls | Calls when the pages are visited | Longest wait for the page purge |
+| -------------- | ----- | -------------------------------- | ------------------------------- |
+| 1              | 2     | 3                                | 2 s                             |
+| 10, 1 s apart  | 4     | 5                                | 11 s                            |
+| 10, 3 s apart  | 8     | 8                                | 11 s                            |
+| 10, 15 s apart | 18    | 18                               | 26 s, 41 s when visited         |
+
 Cloudflare limits purge and invalidate calls to 5 a minute with a burst of 25,
 for the whole account and the same on every plan. The `Revalidator` keeps its own
-token bucket (20, refilled by 4 a minute), which is per app. When more apps or
-other Workers purge, give each a part with `purgeBudget` in `defineStet`. All
-capacities together are at most 25, and all refills at most 5:
+token bucket (12, refilled by 2.5 a minute), which is per app, so two apps with
+the default fit. When more apps or other Workers purge, give each a part with
+`purgeBudget` in `defineStet`. All capacities together are at most 25, and all
+refills at most 5:
 
 | Apps in the account | `capacity` each | `refillPerMinute` each |
 | ------------------- | --------------- | ---------------------- |
-| 2                   | 12              | 2.5                    |
+| 3                   | 8               | 1.6                    |
 | 4                   | 6               | 1.25                   |
 
 A preview with its own Worker name counts as an app. `hardPurge` spends calls of
 the account but is not counted in the budget.
+
+A stream of changes that does not stop is slower. Once the bucket is empty, it
+gets one flush every 48 seconds by default, or every 24 with the whole limit of
+the account.
 
 A refused call is logged as `revalidation failed`, with the tag count, what
 Cloudflare answered and `retryInMs`. A refused `hardPurge` throws instead. When
@@ -200,12 +217,12 @@ old and new in turn, and a purge may well be followed by an old answer. So the
   stays at 15 seconds, as its render may call the source.
 
 Whatever finishes after the enqueue is short-lived, and whatever finished before
-it was stored before the purge a second later. A flush that the budget or a back
+it was stored before the purge that follows. A flush that the budget or a back
 off delays records its tags again just before it purges. A render that was
 running during a purge has to finish within the window, which is why it can not
 be shorter than 10 seconds. A tag that keeps changing is flushed about a second
-after its first change, as far as the budget allows, and again for changes that
-came too late for that flush. Set `settle` above the longest the source
+after its first change, or 10 seconds after the last flush, and then every 10
+seconds as far as the budget allows. Set `settle` above the longest the source
 has been seen to waver. During that time a shown page reloads its data every 15
 seconds, and renders about once a second.
 When the `Revalidator` can not be reached, everything counts as settling.
@@ -254,16 +271,16 @@ served and an error is logged.
 
 #### What can still show an old value after a new one
 
-| Why                                                                    | For how long                              |
-| ---------------------------------------------------------------------- | ----------------------------------------- |
-| One of HTML and navigation payload, or of two pages, is still cached   | about 1 s                                 |
-| Another location holds the older data                                  | 15 s, a few seconds with the second purge |
-| A render from the old answer that finishes after a newer one is cached | 1 s                                       |
-| The KV copy was behind when the hold began, and there are no versions  | until a newer answer, at most `settle`    |
-| The source still says old when the window ends                         | until the next change                     |
-| A removal, first read without a KV copy and with an old answer         | until the window ends                     |
-| `load` ran around the cache: `Data` did not run, or an uncached read   | as long as the source wavers              |
-| The hold object could not be reached                                   | as long as the source wavers              |
+| Why                                                                    | For how long                                 |
+| ---------------------------------------------------------------------- | -------------------------------------------- |
+| One of HTML and navigation payload, or of two pages, is still cached   | about 1 s                                    |
+| Another location holds the older data                                  | 15 s, up to about 10 s with the second purge |
+| A render from the old answer that finishes after a newer one is cached | 1 s                                          |
+| The KV copy was behind when the hold began, and there are no versions  | until a newer answer, at most `settle`       |
+| The source still says old when the window ends                         | until the next change                        |
+| A removal, first read without a KV copy and with an old answer         | until the window ends                        |
+| `load` ran around the cache: `Data` did not run, or an uncached read   | as long as the source wavers                 |
+| The hold object could not be reached                                   | as long as the source wavers                 |
 
 Two pages that read different results can turn new at different moments, each
 without going back.
@@ -365,8 +382,8 @@ before it had a newer version of something in it.
   once, so later renders would not see the call and lose its tags. Make them
   `dynamic`. A static page may call it, and is then built with that data.
 - Purge and invalidate calls are limited [per account](#revalidation), 100 tags
-  each. A full default budget covers 10 flushes of 100 tags; after that
-  revalidation is as slow as the refill.
+  each. A full default budget covers at least 6 flushes of up to 100 tags. After
+  that revalidation is as slow as the refill.
 - A response carries at most 1000 tags, 16 KB of them together, counted as
   encoded. Tags match case-insensitively. What a `Cache-Tag` can not hold
   (spaces, commas, anything but printable ASCII) is percent-encoded, so `é` and

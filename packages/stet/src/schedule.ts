@@ -2,7 +2,7 @@
 // 25 at once
 export type PurgeBudget = { capacity: number; refillPerMinute: number }
 
-export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 20, refillPerMinute: 4 }
+export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 12, refillPerMinute: 2.5 }
 
 export type Bucket = { tokens: number; at: number }
 /** `again` purges a tag a second time, which is not a change. */
@@ -12,6 +12,8 @@ export const FLUSH_DELAY_MS = 1000
 /** A flush that is about to start is not joined: the change needs its delay. */
 export const JOIN_MIN_MS = 500
 export const CALLS_PER_FLUSH = 2
+/** From the start of a flush with a change to the next, so that a burst shares one. */
+export const FLUSH_GAP_MS = 10_000
 export const EVERYTHING_ABOVE = 500
 const MAX_BACKOFF_MS = 300_000
 
@@ -23,8 +25,12 @@ export function refill(bucket: Bucket | undefined, budget: PurgeBudget, now: num
 	}
 }
 
-export function planFlush(rows: Pending[], tokens: number, retryAt: number, now: number) {
-	if (!rows.some((row) => row.due <= now) || now < retryAt || tokens < CALLS_PER_FLUSH) {
+/** No flush starts before this, whatever the budget. */
+export const earliestStart = (retryAt: number, lastFlushAt: number | undefined) =>
+	Math.max(retryAt, lastFlushAt === undefined ? 0 : lastFlushAt + FLUSH_GAP_MS)
+
+export function planFlush(rows: Pending[], tokens: number, notBefore: number, now: number) {
+	if (!rows.some((row) => row.due <= now) || now < notBefore || tokens < CALLS_PER_FLUSH) {
 		return
 	}
 	// A change that had its delay goes along, or it would wait for this flush to end
@@ -32,14 +38,15 @@ export function planFlush(rows: Pending[], tokens: number, retryAt: number, now:
 		.filter((row) => row.due <= now || (row.changedAt ?? Infinity) <= now - JOIN_MIN_MS)
 		.sort((a, b) => a.due - b.due)
 	const everything = due.length > EVERYTHING_ABOVE
-	return { everything, batch: everything ? due : due.slice(0, 100) }
+	const batch = everything ? due : due.slice(0, 100)
+	return { everything, batch, changesLeft: due.slice(batch.length).some((row) => !row.again) }
 }
 
 export function nextAlarm(
 	rows: Pending[],
 	bucket: Bucket,
 	budget: PurgeBudget,
-	retryAt: number,
+	notBefore: number,
 	now: number,
 ) {
 	if (!rows.length) {
@@ -48,11 +55,11 @@ export function nextAlarm(
 	const missing = Math.max(0, CALLS_PER_FLUSH - bucket.tokens)
 	const tokensAt = now + Math.ceil((missing / budget.refillPerMinute) * 60_000)
 	const earliest = rows.reduce((min, row) => Math.min(min, row.due), Infinity)
-	return Math.max(earliest, retryAt, tokensAt)
+	return Math.max(earliest, notBefore, tokensAt)
 }
 
 /** Whether `at`, from `nextAlarm`, is this late only because tokens are missing. */
-export const waitsForTokens = (rows: Pending[], at: number, retryAt: number, now: number) =>
-	at > now && at > retryAt && rows.some((row) => row.due < at)
+export const waitsForTokens = (rows: Pending[], at: number, notBefore: number, now: number) =>
+	at > now && at > notBefore && rows.some((row) => row.due < at)
 
 export const backoff = (failures: number) => Math.min(MAX_BACKOFF_MS, 5000 * 2 ** (failures - 1))
