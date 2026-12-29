@@ -45,6 +45,12 @@
 					"description": "The heading of the page, and its name in the menu."
 				},
 				{
+					"apiId": "seoTitle",
+					"name": "Title for search engines",
+					"type": "text",
+					"description": "Used in search results and link previews, followed by \"· Stet\". Leave empty to use the title. Aim for at most 50 characters."
+				},
+				{
 					"apiId": "description",
 					"name": "Description",
 					"type": "textarea",
@@ -68,7 +74,7 @@
 					"apiId": "noindex",
 					"name": "Hide from search engines",
 					"type": "boolean",
-					"description": "Keeps the page out of the sitemap and search results."
+					"description": "Keeps the page out of the sitemap, search results and the lists for language models."
 				},
 				{
 					"apiId": "body",

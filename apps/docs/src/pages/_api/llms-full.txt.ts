@@ -9,4 +9,6 @@ export const GET = async () => {
 		: new Response('Not found', { status: 404 })
 }
 
+export const HEAD = GET
+
 export const getConfig = async () => ({ render: 'dynamic' }) as const

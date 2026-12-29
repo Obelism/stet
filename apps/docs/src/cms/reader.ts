@@ -31,6 +31,13 @@ export const clientReader = (client: ContentClient): Reader => ({
 	redirects: () => all(client.getAllRedirects()),
 })
 
+/** The new slug of a doc that moved. */
+export function movedTo(slug: string, redirects: Redirect[]) {
+	const moved = redirects.find(({ from }) => from === `docs/${slug}`)
+	const [folder, to] = moved?.to.split('/') ?? []
+	return folder === 'docs' && to ? to : undefined
+}
+
 const inOrder = (a: DocRow, b: DocRow) => a.order - b.order || a.title.localeCompare(b.title)
 
 /** Every doc with its Markdown, in one request and without rendering. */

@@ -14,6 +14,22 @@ export default defineStet({
 			url.pathname = '/'
 			return Response.redirect(url.href, 307)
 		}
+		const { pathname } = url
+		if (
+			(request.method === 'GET' || request.method === 'HEAD') &&
+			pathname.length > 1 &&
+			pathname.endsWith('/') &&
+			!pathname.startsWith('/RSC/') &&
+			!pathname.startsWith('/api/')
+		) {
+			// Not `/\/+$/`, which is quadratic on a path full of slashes
+			let end = pathname.length
+			while (end > 1 && pathname[end - 1] === '/') {
+				end--
+			}
+			// Appended to the origin: alone, `//host` would lead off the site
+			return Response.redirect(url.origin + pathname.slice(0, end) + url.search, 308)
+		}
 		const headers = new Headers()
 		if (previewToken(url.searchParams)) {
 			// A made up token of the right shape skips the cache too

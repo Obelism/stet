@@ -9,6 +9,8 @@ export type DocRow = {
 	id: string
 	slug: string
 	title: string
+	/** Empty when search engines get the title. */
+	seoTitle: string
 	description: string
 	section: string
 	order: number
@@ -125,6 +127,7 @@ export function toDocRow(entry: Entry): DocRow | undefined {
 		id: entry.id,
 		slug,
 		title,
+		seoTitle: string(fields.seoTitle),
 		description: string(fields.description),
 		section: string(fields.section),
 		order: typeof fields.order === 'number' ? fields.order : Number.MAX_SAFE_INTEGER,

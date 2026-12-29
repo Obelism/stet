@@ -1,18 +1,19 @@
 import { FULL_NAME, ORIGIN } from '../site.ts'
-
-const IMAGE_ALT = 'Obelism Stet: Waku on Cloudflare. Fast pages, and data that survives a deploy.'
+import { DEFAULT_IMAGE, type SocialImage } from '../social-image.ts'
 
 export function Meta({
 	title,
 	description,
 	path,
 	noindex,
+	image = DEFAULT_IMAGE,
 }: {
 	title: string
 	description: string
 	/** Left out for a page that has no address of its own. */
 	path?: string
 	noindex?: boolean
+	image?: SocialImage
 }) {
 	const url = ORIGIN && path ? ORIGIN + path : undefined
 	return (
@@ -27,10 +28,10 @@ export function Meta({
 			{url && <link rel="canonical" href={url} />}
 			{url && (
 				<>
-					<meta property="og:image" content={`${ORIGIN}/og.png`} />
+					<meta property="og:image" content={ORIGIN + image.path} />
 					<meta property="og:image:width" content="1200" />
 					<meta property="og:image:height" content="630" />
-					<meta property="og:image:alt" content={IMAGE_ALT} />
+					<meta property="og:image:alt" content={image.alt} />
 					<meta name="twitter:card" content="summary_large_image" />
 				</>
 			)}
