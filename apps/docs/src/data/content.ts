@@ -1,4 +1,4 @@
-// Content, cached. The webhook in `pages/_api/webhooks/content.ts` refreshes by
+// Content, cached. The webhook in `pages/_api/api/content/webhook.ts` refreshes by
 // these tags: `content` is everything, for changes that can show anywhere.
 import { defineData } from '@obelism/stet'
 import { delivery } from '../cms/delivery.ts'

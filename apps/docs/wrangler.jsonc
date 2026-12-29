@@ -2,6 +2,8 @@
 	"$schema": "../../node_modules/wrangler/config-schema.json",
 	"name": "stet-docs",
 	"compatibility_date": "2026-12-26",
+	// The API of Content is a route in the zone of the site: a fetch without this skips it
+	"compatibility_flags": ["global_fetch_strictly_public"],
 	"workers_dev": true,
 	"routes": [{ "pattern": "stet.obelism.studio", "custom_domain": true }],
 	// No line per request: a preview has its token in the address

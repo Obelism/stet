@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import { env } from 'cloudflare:workers'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { POST } from '../src/pages/_api/webhooks/content.ts'
+import { POST } from '../src/pages/_api/api/content/webhook.ts'
 
 const stet = vi.hoisted(() => ({ revalidateTags: vi.fn(), hardPurge: vi.fn() }))
 vi.mock('@obelism/stet', () => stet)
@@ -21,7 +21,7 @@ const deliver = (
 		.update(`${id}.${timestamp}.${body}`)
 		.digest('base64')
 	return POST(
-		new Request('https://example.com/webhooks/content', {
+		new Request('https://example.com/api/content/webhook', {
 			method: 'POST',
 			body,
 			headers: {
@@ -97,7 +97,7 @@ it('refuses a body over 1 MiB without reading all of it', async () => {
 			}
 		},
 	})
-	const request = new Request('https://example.com/webhooks/content', {
+	const request = new Request('https://example.com/api/content/webhook', {
 		method: 'POST',
 		body,
 		duplex: 'half',
