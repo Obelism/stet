@@ -32,10 +32,9 @@ with `Binding AI needs to be run remotely`, so a static page can't use it.
 
 ## 2. Change the Wrangler config
 
-Remove `main`, unless it names your own Worker entry (see step 3). Waku writes a
-`wrangler.jsonc` with `"main": "./src/waku.server"` for an app that has none.
-With that line, or with `waku/server-entry`, the build fails: Stet takes `main`
-for your Worker entry. Your `src/waku.server.ts` stays in use without it.
+Remove `main`, unless it names your own Worker entry (see step 3). Waku's own
+`"main": "./src/waku.server"` does nothing here. Your `src/waku.server.ts` stays
+in use without it.
 
 | Key         | What happens                                                              |
 | ----------- | ------------------------------------------------------------------------- |
@@ -145,6 +144,12 @@ check the app. `bypass` does not cover:
 - images from `/_image`,
 - data read through `defineData`, which stays cached.
 
+Later, `bypass` can say who skips the cache, such as signed-in visitors:
+
+```ts
+bypass: { cookies: ['session'], accept: ['text/markdown'] }
+```
+
 ## 5. Turn on one page at a time
 
 A page is only cached when it has a policy. Before you remove `bypass`, make
@@ -174,7 +179,11 @@ Before you cache a page, know what changes:
   search params unless the policy lists them.
 - The answer is the same for everyone.
 - Middleware of your server entry sees that rebuilt request, and only runs when
-  the page is rendered.
+  the page is rendered. See
+  [What runs when](../README.md#what-runs-when).
+- `/path/` is not cached. Redirect it, or it is rendered for every visit.
+- A page that shows built-in content when your source fails has to call
+  `noStore()`, or that is cached as a good page.
 
 ## 6. Other settings
 
@@ -185,6 +194,10 @@ Workers purge, lower it:
 ```ts
 defineStet({ purgeBudget: { capacity: 6, refillPerMinute: 1 } })
 ```
+
+**Your source.** Stet expects a source that can answer with the old value for a
+while after a change. If yours never does, set `settle: false`. Pages then get
+their full lifetime back right after a purge, and a publish costs fewer calls.
 
 **Placement.** With `placement` in the Wrangler config, every request travels to
 that region, also for a cached page. In one measurement a hit went from about 25
@@ -253,4 +266,6 @@ to a version from before. The KV namespace stays: delete it yourself.
 - [ ] First deploy with `bypass: () => true`
 - [ ] `placement` and `purgeBudget` checked
 - [ ] Request costs checked
+- [ ] The session cookie in `bypass`, and trailing slashes redirected
+- [ ] `noStore()` where a page falls back to built-in content
 - [ ] Policies turned on one page at a time
