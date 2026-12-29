@@ -9,10 +9,11 @@ import { createWebhook } from '../src/webhook.ts'
 import { env, exports } from './cloudflare-workers.ts'
 
 // Vitest sets DEV, which would skip the cache
-const runtime = vi.hoisted(() => ({ uncached: false }))
+const runtime = vi.hoisted(() => ({ uncached: false, dev: true }))
 vi.mock('../src/env.ts', async (load) => ({
 	...(await load<typeof import('../src/env.ts')>()),
 	isUncachedRuntime: () => runtime.uncached,
+	isDev: () => runtime.dev,
 }))
 
 const RAW = ['product:café', 'a b,c', 'sale:50%']
@@ -24,6 +25,7 @@ const purge = vi.fn<(tags: string[]) => Promise<void>>(async () => {})
 
 beforeEach(() => {
 	runtime.uncached = false
+	runtime.dev = true
 	env.REVALIDATOR = { getByName: () => ({ enqueue, mark }) }
 	env.VERSION = { id: 'v' }
 	exports.Data = exports.App = () => ({ purge })
@@ -42,7 +44,8 @@ describe('encodeTag', () => {
 	})
 	it('leaves what is not a tag invalid', () => {
 		expect(isValidTag(encodeTag(''))).toBe(false)
-		expect(isValidTag(encodeTag(7 as never))).toBe(false)
+		// @ts-expect-error what untyped code may give
+		expect(isValidTag(encodeTag(7))).toBe(false)
 		expect(isValidTag(encodeTag('é'.repeat(200)))).toBe(false)
 	})
 })
@@ -117,6 +120,28 @@ describe('a load that fails under `waku dev` and in the build', () => {
 			message: 'Data "failing" is unavailable: Error: Source answered 500',
 			cause,
 		})
+	})
+
+	it('does not look at tags in the build, where a static page has no use for them', async () => {
+		runtime.dev = false
+		const tags = vi.fn(() => [''])
+		const read = defineData({ name: 'built', maxAge: 1, tags, load: async () => 1 })
+		await expect(read()).resolves.toBe(1)
+		expect(tags).not.toHaveBeenCalled()
+	})
+
+	it('throws the same in the build', async () => {
+		runtime.dev = false
+		const cause = new Error('down')
+		const read = defineData({
+			name: 'failing-build',
+			maxAge: 1,
+			tags: () => [],
+			load: async () => {
+				throw cause
+			},
+		})
+		await expect(read()).rejects.toMatchObject({ name: 'DataUnavailableError', cause })
 	})
 
 	it.each<[string, string[]]>([

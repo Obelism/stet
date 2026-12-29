@@ -209,6 +209,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 	}
 
 	async function route(request: Request) {
+		// The build asks for its static files by a path a catch-all page matches too
+		if (env.WAKU_INTERNAL_BUILD_TOKEN) {
+			return waku.fetch(request, env)
+		}
 		const page = toPageRequest(request, pages)
 		if (isUncachedRuntime()) {
 			// Rebuilt without a cache too, so a page reads what it would when deployed

@@ -281,3 +281,34 @@ describe('`purgeBudget`', () => {
 		expect(create(2)).not.toThrow()
 	})
 })
+
+describe('during the build', () => {
+	// A root catch-all matches the build's own request too
+	files.push('./pages/[...rest].tsx')
+	const seen: Request[] = []
+	const catchAll = createWorker({
+		waku: {
+			fetch: async (request: Request) => {
+				seen.push(request)
+				return new Response()
+			},
+		},
+		pages: { '/[...rest]': { maxAge: 10, swr: 20 } },
+	})
+	beforeAll(() => {
+		runtime.uncached = true
+		env.WAKU_INTERNAL_BUILD_TOKEN = 'secret'
+	})
+	afterAll(() => {
+		runtime.uncached = false
+		delete env.WAKU_INTERNAL_BUILD_TOKEN
+	})
+
+	it('hands Waku its request as it came', async () => {
+		const request = new Request('http://h/__waku_internal_build_static_files', {
+			headers: { 'x-waku-internal-build-token': 'secret' },
+		})
+		await catchAll.handler.fetch(request, {}, {} as ExecutionContext)
+		expect(seen[0]).toBe(request)
+	})
+})

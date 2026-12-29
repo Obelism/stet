@@ -250,7 +250,10 @@ export function defineData<Args, Result>(
 		if (isUncachedRuntime()) {
 			try {
 				const { input, result } = await loadDirect(definition, serialized)
-				fittingTags(definition.tags(result, input))
+				// The build renders static pages, whose tags nothing reads
+				if (isDev()) {
+					fittingTags(definition.tags(result, input))
+				}
 				return result as Result
 			} catch (error) {
 				// The overlay and Waku's log leave the cause out
