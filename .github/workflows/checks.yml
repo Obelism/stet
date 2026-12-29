@@ -32,6 +32,7 @@ jobs:
       - run: npm run build
       - run: npm run build -w stet-shop
       - run: npm run build -w stet-docs
+      - run: npm run test:existing
 
   # The package as a user gets it, on each Node line in `engines`
   tarball:
