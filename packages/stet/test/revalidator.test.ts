@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { entrypoints } from '../src/env.ts'
 import type { Proposal } from '../src/hold.ts'
 import { Revalidator } from '../src/revalidator.ts'
 import { DurableObject } from './cloudflare-workers.ts'
 import { memoryStore } from './memory-store.ts'
+
+vi.mock(import('../src/env.ts'), async (original) => ({
+	...(await original()),
+	isUncachedRuntime: () => false,
+}))
 
 const WINDOW = 30_000
 
@@ -103,6 +109,27 @@ describe('a wait for the purge budget', () => {
 		await revalidator.it.enqueue(['d'])
 		expect(console.warn).toHaveBeenCalledTimes(2)
 		expect(console.warn).toHaveBeenLastCalledWith(waits(30_000, 4))
+	})
+
+	it('does not count the tags of a flush that is under way', async () => {
+		const revalidator = object()
+		const purgeable = {
+			fetch: async () => new Response(),
+			invalidate: async () => {
+				await revalidator.it.enqueue(['late'])
+			},
+			purge: async () => {},
+		}
+		Object.assign(entrypoints, { Data: () => purgeable, App: () => purgeable })
+		revalidator.store.put('bucket', { tokens: 2, at: 0 })
+		await revalidator.it.enqueue(['a', 'b'])
+		vi.setSystemTime(1000)
+		const flushed = revalidator.it.alarm()
+		await vi.advanceTimersByTimeAsync(1000)
+		await flushed
+		expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ message: 'revalidation waits for the purge budget', tags: 1 }),
+		)
 	})
 
 	it('is not logged with tokens to spare, however late the tags are', async () => {

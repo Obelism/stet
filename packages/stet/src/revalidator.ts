@@ -60,6 +60,7 @@ export const settleSeconds = () => settleMs / 1000
  */
 export class Revalidator extends DurableObject {
 	private store = this.ctx.storage.kv as Store
+	private flushing = false
 
 	async enqueue(tags: string[]) {
 		this.ctx.storage.transactionSync(() => enqueueTags(this.store, tags, Date.now(), settleMs))
@@ -109,14 +110,19 @@ export class Revalidator extends DurableObject {
 			}
 			return
 		}
-		await flushTags(this.store, {
-			budget,
-			now: Date.now,
-			windowMs: settleMs,
-			sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-			invalidate: (target) => dataCache().invalidate(target),
-			purge: (target) => appCache().purge(target),
-		})
+		this.flushing = true
+		try {
+			await flushTags(this.store, {
+				budget,
+				now: Date.now,
+				windowMs: settleMs,
+				sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+				invalidate: (target) => dataCache().invalidate(target),
+				purge: (target) => appCache().purge(target),
+			})
+		} finally {
+			this.flushing = false
+		}
 		await this.schedule()
 	}
 
@@ -141,9 +147,10 @@ export class Revalidator extends DurableObject {
 		if (at === undefined) {
 			return
 		}
-		const logged = this.store.get<number>('waits-until') ?? 0
-		if (logged <= now && waitsForTokens(rows, at, retryAt, now)) {
-			this.store.put('waits-until', at)
+		const waitsUntil = this.store.get<number>('waitsUntil') ?? 0
+		// During a flush its own tags are still pending. The alarm asks again after it
+		if (!this.flushing && waitsUntil <= now && waitsForTokens(rows, at, retryAt, now)) {
+			this.store.put('waitsUntil', at)
 			console.warn({
 				message: 'revalidation waits for the purge budget',
 				tags: rows.length,

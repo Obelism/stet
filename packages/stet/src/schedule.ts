@@ -1,4 +1,5 @@
-// Purge and invalidate calls are limited per account, for Workers Cache on every plan: 5 a minute, 25 at once
+// Purge and invalidate calls are limited per account, on every plan: 5 a minute,
+// 25 at once
 export type PurgeBudget = { capacity: number; refillPerMinute: number }
 
 export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 20, refillPerMinute: 4 }
