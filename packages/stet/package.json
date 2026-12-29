@@ -1,6 +1,6 @@
 {
 	"name": "@obelism/stet",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "An opinionated Waku setup for Cloudflare Workers: static, cached and dynamic pages, with a data cache that survives deploys.",
 	"keywords": [
 		"cache",
@@ -19,7 +19,7 @@
 		"directory": "packages/stet"
 	},
 	"bin": {
-		"stet": "./dist/cli.js"
+		"stet": "dist/cli.js"
 	},
 	"files": [
 		"dist",
