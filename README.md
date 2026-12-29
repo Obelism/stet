@@ -186,7 +186,7 @@ off delays records its tags again just before it purges. A render that was
 running during a purge has to finish within the window, which is why it can not
 be shorter than 10 seconds. Set `settle` above the longest the source has been
 seen to waver. During that time a shown page reloads its data every 15 seconds,
-and renders about once a second in each location.
+and renders about once a second.
 When the `Revalidator` can not be reached, everything counts as settling.
 With `debugDataReads` (`src/stet.ts`), such a page has an `X-Data-Reads`
 header: for each data it read, the state, the start of the ETag and the cache
@@ -283,10 +283,10 @@ itself, uncached and under the same rate limit.
 - Pages are buffered before the first byte, to know whether they may be cached.
   Cached pages do not stream.
 - A settling page lives a second, also one that lists hundreds of things: under
-  traffic it renders about once a second in each location for the whole window,
-  from cached data. A longer life would let HTML and navigation payload drift
+  traffic it renders about once a second for the whole window, from cached data. A longer life would let HTML and navigation payload drift
   apart by as much.
-- Pages are keyed by version: a deploy re-renders them all, from cached data.
+- Pages are keyed by version: after a deploy each renders again on its next
+  visit, from data that is still cached.
 - Data is never served `stale-while-revalidate`, so the first request after an
   invalidation waits for the source.
 - Static elements are only recognisable by a Waku warning, which
@@ -294,8 +294,8 @@ itself, uncached and under the same rate limit.
 - Render errors and `notFound` during client navigations are only visible
   through Waku internals (a log line, the RSC payload). Waku is pinned and tests
   cover both. Check them on every upgrade.
-- Search params that are not listed never reach the page on the server, but the
-  browser keeps them. A client component that renders them hydrates differently.
+- A cached page does not get unlisted search params on the server, unless the
+  request skips the cache. The browser keeps them. A client component that renders them hydrates differently.
 
 ## Removing content
 
@@ -320,7 +320,8 @@ can come back.
 again.** A `Revalidator` of a version without removal records drops them, and
 while a newer one serves older Workers, their pages are cached briefly.
 
-`revalidateTags` is for changes: the copy stays usable.
+`revalidateTags` is for changes: the copy stays usable. Images from `/_image`
+are not purged.
 
 A removed value can still appear:
 
@@ -345,11 +346,11 @@ before it had a newer version of something in it.
 - Purge and invalidate calls are limited per account to 5 a minute with a burst
   of 25, 100 tags each. A full budget covers 10 flushes of 100 tags; after that
   revalidation is as slow as the refill.
-- A response carries at most 1000 tags; tags are printable ASCII without spaces
-  or commas, and match case-insensitively.
+- A response carries at most 1000 tags, 16 KB of them together; tags are
+  printable ASCII without spaces or commas, and match case-insensitively.
 - While a deploy rolls out (about 20 seconds here), and during gradual
-  deployments, gateway and `App` can be on different versions. Pages are then not
-  cached.
+  deployments, gateway and `App` can be on different versions. A page rendered by another
+  version than the one asked for is then not stored.
 - A webhook costs one source call per cached value it touches, and another every
   15 seconds that it is visited while settling. Each of those also asks the
   value's hold object, with the whole result.
@@ -360,7 +361,8 @@ before it had a newer version of something in it.
   second.
 - The KV copy is eventually consistent, and can be older than the last value
   served from the cache.
-- Slices, server functions and API routes are never cached.
+- Lazy slices, server functions and API routes are not cached. A slice rendered
+  inside a cached page is cached with it.
 - `hardPurge(tags)` removes at once and skips the purge budget. See
   [Removing content](#removing-content).
 - `basePath` and `rscBase` have to be Waku's defaults.

@@ -35,7 +35,7 @@ const home = entry('home', {
 			primaryLabel: 'Get started',
 			primaryLink: { type: 'url', url: '/docs/getting-started' },
 			terminal: 'npm create @obelism/stet my-app',
-			caption: 'A deploy empties the cached pages. They render again from the data, which stays.',
+			caption: 'A new version renders its cached pages again, from the data, which stays.',
 		},
 		{
 			_uid: 'feature',

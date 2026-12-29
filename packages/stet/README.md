@@ -37,6 +37,9 @@ export const getProduct = defineData({
 	load: async ({ handle }: { handle: string }) => {
 		const url = `https://api.example.com/products/${encodeURIComponent(handle)}`
 		const response = await fetch(url)
+		if (response.status === 404) {
+			return null
+		}
 		if (!response.ok) {
 			throw new Error(`Source answered ${response.status}`)
 		}

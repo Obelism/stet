@@ -55,8 +55,8 @@ It does not always give WebP to a client that takes it, see the findings.
 ## A source that can not resize
 
 [Cloudflare Images transformations](https://developers.cloudflare.com/images/transform-images/transform-via-workers/)
-can resize it, if the zone has them enabled. It is paid, and nothing here turns
-it on. **This example is untested**, including whether Cloudflare keeps the
+can resize it, if the zone has them enabled. It is free up to 5,000 unique
+transformations a month, then paid, and nothing here turns it on. **This example is untested**, including whether Cloudflare keeps the
 formats of one URL apart here.
 
 ```ts

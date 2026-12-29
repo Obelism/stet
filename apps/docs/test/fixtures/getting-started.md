@@ -1,11 +1,11 @@
 ---
 title: Getting started
-description: Create a Waku app on Cloudflare Workers with static, cached and dynamic pages, run it and deploy it.
+description: Create a Waku app on Cloudflare Workers that can serve static, cached and dynamic pages, run it and deploy it.
 ---
 
-You get a [Waku](https://waku.gg) app on Cloudflare Workers, set up with Obelism Stet (`@obelism/stet`): static, cached and dynamic pages, and data that stays cached when you deploy again.
+You get a [Waku](https://waku.gg) app on Cloudflare Workers, set up with Obelism Stet (`@obelism/stet`), which serves static, cached and dynamic pages and keeps data cached when you deploy again.
 
-You need Node and, to deploy, a Cloudflare account. It is tested with Node 22.19, 24 and 26, and works with Waku `1.0.0-rc.8`.
+You need Node 22.19+, 24 or 26 and, to deploy, a Cloudflare account. Stet works with Waku `1.0.0-rc.8`.
 
 ## Create an app
 
@@ -37,7 +37,7 @@ npx wrangler login
 npm run deploy
 ```
 
-The first deploy creates the KV namespace that keeps a copy of your data. Open `/cached` on the address it prints and reload: the time stays, as the page comes from the cache. For the first seconds of a new Worker, pages may render without the cache.
+The first deploy creates the KV namespace that keeps a copy of your data. Open `/cached` on the address it prints and reload: the time stays for about a minute, as the page comes from the cache. For the first seconds of a new Worker, pages may render without the cache.
 
 ## By hand
 
@@ -60,13 +60,14 @@ To add Stet to a project of your own, or to see that nothing is hidden. Start wi
 Install Stet, Waku and the tools.
 
 ```sh
-npm install @obelism/stet waku@1.0.0-rc.8 \
+npm install @obelism/stet \
 	react@~19.3.1 react-dom@~19.3.1 react-server-dom-webpack@~19.3.1
-npm install --save-dev @cloudflare/vite-plugin@^1.72.4 vite wrangler \
+npm install --save-exact waku@1.0.0-rc.8
+npm install --save-dev @cloudflare/vite-plugin@^1.72.4 vite@^8 wrangler \
 	typescript @types/node @types/react @types/react-dom
 ```
 
-Keep the `^1` on `@cloudflare/vite-plugin`: version 2 no longer reads `wrangler.jsonc`.
+Keep the `^1` on `@cloudflare/vite-plugin`: version 2 no longer reads `wrangler.jsonc`. With pnpm, also add the [`pnpm-workspace.yaml`](/docs/project-files).
 
 ```ts title="waku.config.ts"
 import { stet } from '@obelism/stet/vite'
