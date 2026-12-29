@@ -186,9 +186,7 @@ describe('App', () => {
 	])('keeps no page for a failing source just after a removal, from %s', async (_, patch) => {
 		render = tagged(patch)
 		asked.mockResolvedValue({ changedAt: 1, resetAt: 1 })
-		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).not.toContain(
-			'stale-if-error',
-		)
+		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toContain('stale-if-error=0')
 	})
 
 	it('does not ask again when the data was settling, nor without tags', async () => {

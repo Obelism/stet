@@ -57,9 +57,8 @@ export function decidePageHeaders(
 	if (swr) {
 		edge.push(`stale-while-revalidate=${swr}`)
 	}
-	if (staleIfError) {
-		edge.push(`stale-if-error=${staleIfError}`)
-	}
+	// Always said: without it a stale page is served on errors without limit
+	edge.push(`stale-if-error=${staleIfError}`)
 	return {
 		'Cloudflare-CDN-Cache-Control': edge.join(', '),
 		'Cache-Control': 'public, max-age=0, must-revalidate',
