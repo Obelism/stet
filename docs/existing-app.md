@@ -34,7 +34,7 @@ with `Binding AI needs to be run remotely`, so a static page can't use it.
 
 Remove `main`, unless it names your own Worker entry (see step 3). Waku's own
 `"main": "./src/waku.server"` does nothing here. Your `src/waku.server.ts` stays
-in use without it.
+in use without it. With a `srcDir` other than `src` you do have to remove it.
 
 | Key         | What happens                                                              |
 | ----------- | ------------------------------------------------------------------------- |
@@ -88,7 +88,7 @@ npx @obelism/stet config
 npx @obelism/stet config --env staging
 ```
 
-It marks what Stet adds. It also shows keys that the build ignores.
+It marks what Stet adds. Keys that the build ignores are printed too, unmarked.
 
 The build writes `dist/server/wrangler.json`, and `wrangler deploy` uses that.
 Deploy after every build. For an environment, build with
@@ -118,9 +118,12 @@ export default {
 
 Keep the `export *` line: Cloudflare finds `App`, `Data`, `Revalidator` and
 `RateLimiter` by these names. `export *` does not export the default, so export
-one. Export your own Durable Objects here too, under other names. To run code
-around requests, call `stet.fetch(request, env, ctx)` from your `fetch`.
-`onRequest` in `src/stet.ts` is often enough for that.
+one. To run code around requests, call `stet.fetch(request, env, ctx)` from your
+`fetch`. `onRequest` is often enough for that: see step 6.
+
+Export your own Durable Objects here too, under other names. Their bindings and
+migrations stay in your config as they are. If you list `durable_objects`
+bindings, Stet adds its own two next to them.
 
 `src/worker.ts` is found by itself. For another file, set `main` in the Wrangler
 config or `stet({ worker })`.
@@ -187,6 +190,27 @@ Before you cache a page, know what changes:
 
 ## 6. Other settings
 
+**Work for every request.** Middleware does not run on a cache hit. What has to
+run then, such as a redirect or an A/B cookie, goes into `onRequest`. It runs
+before the cache and sees the request as the visitor sent it. Return a `Response`
+to answer yourself, or headers to add to the answer:
+
+```ts
+export default defineStet({
+	onRequest(request) {
+		const url = new URL(request.url)
+		if (url.pathname !== '/' && url.pathname.endsWith('/')) {
+			url.pathname = url.pathname.replace(/\/+$/, '') || '/'
+			return Response.redirect(url.href, 308)
+		}
+		return { responseHeaders: new Headers({ 'X-Frame-Options': 'DENY' }) }
+	},
+})
+```
+
+It does not see images from `/_image`, nor static files, unless
+`assets.run_worker_first` lists them.
+
 **Purge budget.** Cloudflare allows 5 purge calls a minute, with a burst of 25,
 for the whole account. Stet takes 12, refilled by 2.5 a minute. When other
 Workers purge, lower it:
@@ -213,7 +237,8 @@ either, and there `hardPurge` and queued revalidations fail with
 With Workers Cache on, every request to the Worker is
 [billed at the normal request rate](https://developers.cloudflare.com/workers/cache/#pricing).
 That includes static assets and calls between Workers and entrypoints, which are
-otherwise free. A cache hit has no CPU time.
+otherwise free. On a hit the cached entrypoint uses no CPU time, but the gateway
+before it still does.
 
 As a rule of thumb, counting requests:
 

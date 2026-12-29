@@ -46,7 +46,7 @@ token the site runs on a small fixture: for the real text, put
 `CONTENT_DELIVERY_TOKEN` and `CONTENT_ENVIRONMENT` in `apps/docs/.dev.vars`.
 The content model is `apps/docs/content/content-model.json`.
 
-[Add Stet to an existing app](docs/existing-app.md) is in this repository.
+Do you have an app already? See [Add Stet to an existing app](docs/existing-app.md).
 
 ## How pages are cached
 
@@ -587,8 +587,7 @@ before it had a newer version of something in it.
 - With Workers Cache on, every request to the Worker is
   [billed at the normal rate](https://developers.cloudflare.com/workers/cache/#pricing),
   static assets and calls between Workers and entrypoints included, which are
-  otherwise free. A hit has no CPU time. A cached page is 2 requests, plus 1
-  per data read on a miss. See
+  otherwise free. See
   [Billing](docs/existing-app.md#billing).
 - `wrangler dev` has no Workers Cache: `hardPurge` and queued revalidations fail
   there.
