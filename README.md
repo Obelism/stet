@@ -151,16 +151,20 @@ when your app has its own time limit.
 A first render is shown with `private, no-store`. On a refresh the good page
 stays in the cache, and visitors get that one, not the fallback. This lasts for
 `stale-while-revalidate` and then `stale-if-error`. After that every visitor gets
-a render of their own, until one can be cached again.
+a render of their own, until one can be cached again. Each such visit renders
+twice, as the refresh is tried first. A page that is purged is gone, so there the
+fallback shows at once.
 
 `cacheFor(seconds)` caches a page at most that long, without
 `stale-while-revalidate`. It does replace the cached page, so it is for content
-that is right but short-lived. `stale-if-error` stays that of the policy. A page
-that may never outlive its time, such as a countdown, needs `staleIfError: 0`.
+that is right but short-lived. `stale-if-error` is not shortened. A page that may
+never outlive its time, such as a countdown, needs `staleIfError: 0`.
 
 The HTML page and its navigation payload are rendered and cached separately, so
 each decides for itself. Call both in the component. They throw inside a `load`
-and in a static layout, root or slice. Where no page is cached, as in `waku dev`, they do nothing.
+and in a static layout, root or slice. In `waku dev` and in a page without a
+policy they do nothing. A static page keeps what it was built with, also when
+that is a fallback.
 
 ## Images
 

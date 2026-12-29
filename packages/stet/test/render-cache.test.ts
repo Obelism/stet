@@ -144,6 +144,7 @@ describe('a refused refresh with nothing left to serve', () => {
 			collector.getStore() ? component(noStore)() : new Response('fallback of its own')
 		const response = await visit(true)
 		expect(response.status).toBe(200)
+		expect(response.headers.get('Cache-Control')).toBe('private, no-store')
 		expect(await response.text()).toBe('fallback of its own')
 	})
 
@@ -197,7 +198,7 @@ describe('cacheFor', () => {
 		expect(edge(await call())).toBe(FULL)
 	})
 
-	it.each([0, -1, Number.NaN, Infinity, '5', undefined])('refuses %s', async (seconds) => {
+	it.each([0, 0.5, -1, Number.NaN, Infinity, '5', undefined])('refuses %s', async (seconds) => {
 		expect(() => cacheFor(seconds as number)).toThrow('noStore()')
 	})
 })

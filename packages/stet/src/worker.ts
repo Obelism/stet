@@ -182,8 +182,8 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		}
 	}
 
-	/** `undefined` when the page has to be rendered without the cache. */
-	async function cached(request: Request) {
+	/** `undefined` when the App entrypoint did not run or broke. */
+	async function cached(request: Request, original: Request) {
 		const props = { version: env.VERSION.id, host: new URL(request.url).host }
 		try {
 			const response = await entrypoints.App({ props }).fetch(request)
@@ -195,7 +195,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Here only when the cache has nothing left to serve instead
 			if (response.headers.has(REFUSED_HEADER)) {
 				await response.body?.cancel()
-				return
+				const own = await waku.fetch(original, env)
+				const uncached = new Response(own.body, own)
+				uncached.headers.set('Cache-Control', 'private, no-store')
+				return uncached
 			}
 			const visible = new Response(response.body, response)
 			visible.headers.delete(RAN_HEADER)
@@ -248,7 +251,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		if (options.bypass?.(request)) {
 			return (await liveFile(request)) ?? waku.fetch(request, env)
 		}
-		const response = page ? await cached(page.request) : await staticFile(request)
+		const response = page ? await cached(page.request, request) : await staticFile(request)
 		return response ?? waku.fetch(request, env)
 	}
 
