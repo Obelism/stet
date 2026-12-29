@@ -27,6 +27,8 @@ export type Effects = {
 	sleep: (ms: number) => Promise<unknown>
 	/** The settle window. */
 	windowMs: number
+	/** `settle: false`: when a flush ended is recorded too. */
+	consistent: boolean
 	invalidate: (target: PurgeTarget) => Promise<unknown>
 	purge: (target: PurgeTarget) => Promise<unknown>
 }
@@ -229,8 +231,10 @@ export async function flushTags(store: Store, effects: Effects) {
 			await effects.sleep(FLUSH_DELAY_MS)
 			spend()
 			await effects.purge(plan.everything ? target : changed)
-			const over = plan.everything ? [EVERYTHING_OVER_KEY] : []
-			record(store, [...over, ...changed.map(overKey)], effects.now(), effects.windowMs)
+			if (effects.consistent) {
+				const over = plan.everything ? [EVERYTHING_OVER_KEY] : []
+				record(store, [...over, ...changed.map(overKey)], effects.now(), effects.windowMs)
+			}
 		}
 	} catch (error) {
 		const failures = (store.get<number>('failures') ?? 0) + 1

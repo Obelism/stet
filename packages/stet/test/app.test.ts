@@ -57,7 +57,7 @@ const tagged =
 		Object.assign(current, patch)
 		return new Response('one')
 	}
-const BRIEFLY = 'public, max-age=10, stale-while-revalidate=20, stale-if-error=86400'
+const OWN_POLICY = 'public, max-age=10, stale-while-revalidate=20, stale-if-error=86400'
 
 describe('App', () => {
 	it('refuses a definition from a module that is first run for a request', async () => {
@@ -118,7 +118,7 @@ describe('App', () => {
 
 	it('caches a page briefly when its tags changed during the render', async () => {
 		render = tagged()
-		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toBe(BRIEFLY)
+		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toBe(OWN_POLICY)
 		expect(asked).toHaveBeenLastCalledWith(['product:tee'])
 		asked.mockResolvedValue({ changedAt: 1, resetAt: 0 })
 		const settling = await call()
@@ -130,7 +130,7 @@ describe('App', () => {
 		asked.mockResolvedValue(undefined)
 		const settled = await call({ 'If-None-Match': etag })
 		expect(settled.status).toBe(200)
-		expect(settled.headers.get('Cloudflare-CDN-Cache-Control')).toBe(BRIEFLY)
+		expect(settled.headers.get('Cloudflare-CDN-Cache-Control')).toBe(OWN_POLICY)
 	})
 
 	it.each([
@@ -221,7 +221,6 @@ describe('App', () => {
 })
 
 describe('pages of a consistent source', () => {
-	const FULL = BRIEFLY
 	const SHORT = 'public, max-age=1, stale-if-error=86400'
 	let object: Revalidator
 	let lost = false
@@ -285,7 +284,7 @@ describe('pages of a consistent source', () => {
 	}
 
 	it('are kept briefly from a change until its purge is over', async () => {
-		expect(await policy()).toBe(FULL)
+		expect(await policy()).toBe(OWN_POLICY)
 		await object.enqueue(['product:tee'])
 		await wait(500)
 		expect(await policy()).toBe(SHORT)
@@ -296,7 +295,7 @@ describe('pages of a consistent source', () => {
 		await flushed
 		await wait(3000)
 		expect(await during()).toBe(SHORT)
-		expect(await policy()).toBe(FULL)
+		expect(await policy()).toBe(OWN_POLICY)
 		// Waits for the flush gap
 		await object.enqueue(['product:tee'])
 		expect(await policy()).toBe(SHORT)

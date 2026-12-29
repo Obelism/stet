@@ -280,6 +280,10 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 		if (outdated) {
 			return new Response(answer.body, { headers: { ...headers, 'Cache-Control': 'no-store' } })
 		}
+		// Stored after the invalidate, no hold and no second one would correct it
+		if (consistent && suspect && !window?.unavailable) {
+			headers['Cache-Control'] = 'public, max-age=1, stale-if-error=0'
+		}
 		if (matchesEtag(ifNoneMatch, headers.ETag)) {
 			return new Response(null, { status: 304, headers })
 		}

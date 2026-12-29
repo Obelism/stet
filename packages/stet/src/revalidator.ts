@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { env } from './env.ts'
+import { env, type Changes } from './env.ts'
 import { appCache, dataCache } from './purge.ts'
 import { accept, heldUntil, peek, type Proposal } from './hold.ts'
 import {
@@ -133,6 +133,7 @@ export class Revalidator extends DurableObject {
 				budget,
 				now: Date.now,
 				windowMs: settleMs,
+				consistent,
 				sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 				invalidate: (target) => dataCache().invalidate(target),
 				purge: (target) => appCache().purge(target),
@@ -187,14 +188,7 @@ export const enqueueRevalidation = (tags: string[]) => revalidator().enqueue(tag
 
 export const revalidationStats = () => revalidator().stats()
 
-/** An object of an older version says nothing of `pending` and `purgedBy`. */
-type Window = {
-	changedAt?: number
-	resetAt: number
-	pending?: boolean
-	purgedBy?: number
-	unavailable?: boolean
-}
+type Window = Changes & { unavailable?: boolean }
 
 /** Whether the answer of a load that started then may be the old one. */
 export const suspectData = (window: Window | undefined, startedAt: number) =>

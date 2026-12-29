@@ -434,7 +434,8 @@ describe('a consistent source', () => {
 		later(took)
 		const response = await slow.finish()
 		expect(response.headers.get('X-Data-State')).toBe('settling')
-		expect(response.headers.get('Cache-Control')).toContain('max-age=15')
+		// Nothing corrects it once it is stored after the invalidate
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=1, stale-if-error=0')
 	})
 
 	it('counts a load started just after a change as under way, as clocks differ', async () => {

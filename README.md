@@ -373,13 +373,17 @@ new value from the moment it has changed. That saves:
 
 What stays is protection against work that was already running:
 
-- a result is cached for 15 seconds when its `load` started before the change, or
-  within a second after it, as clocks differ,
-- a page is cached for 1 second while a change to one of its tags waits for its
-  purge, when its render started before that purge was surely over, when it read
-  such a result, and for 30 seconds after a `hardPurge`,
-- both, when the `Revalidator` can not be reached,
+- A result is cached for 1 second when its `load` started before the change, or
+  within a second after it, as clocks differ.
+- A page is cached for 1 second while a change to one of its tags waits for its
+  purge. So is one that read such a result, or whose render started before the
+  purge was over.
+- For 30 seconds after a `hardPurge`, its pages are cached for 1 second too.
+- When the `Revalidator` can not be reached, both are cached as while settling.
 - `hardPurge` and the doubt about one `null` work as above.
+
+Work that was running at the change and takes over 30 seconds is not recognised.
+A page built from a fallback copy, as the source failed, stays at 15 seconds.
 
 There is no hold and no settling after the change. If the source, or a CDN or
 read replica in front of it, does answer old once after the change, that answer

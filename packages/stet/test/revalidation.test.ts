@@ -73,6 +73,7 @@ function harness() {
 	const effects = {
 		budget: DEFAULT_PURGE_BUDGET,
 		windowMs: WINDOW,
+		consistent: true,
 		now: () => clock.now,
 		sleep: async (ms: number) => {
 			clock.now += ms
@@ -439,6 +440,20 @@ describe('the gap between flushes', () => {
 		expect(flushes).toEqual([1000, 2000, 3000, 13_000])
 		expect(calls).toBe(8)
 		expect(pending).toEqual([])
+	})
+})
+
+describe('the end of a flush', () => {
+	it('is only stored for a consistent source', async () => {
+		const ends = async (consistent: boolean) => {
+			const run = harness()
+			run.effects.consistent = consistent
+			run.enqueue('a')
+			await run.flushAt(1000)
+			return [...run.store.list({ prefix: 'over:' })].length
+		}
+		expect(await ends(true)).toBe(1)
+		expect(await ends(false)).toBe(0)
 	})
 })
 
