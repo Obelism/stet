@@ -33,6 +33,7 @@ export type Effects = {
 export const pendingRows = (store: Store) =>
 	Array.from(store.list<Pending>({ prefix: 'tag:' }), ([, row]) => row)
 
+const tagKey = (tag: string) => `tag:${tag}`
 // Cloudflare matches tags case-insensitively
 const changedKey = (tag: string) => `changed:${tag.toLowerCase()}`
 const purgedKey = (tag: string) => `purged:${tag.toLowerCase()}`
@@ -139,26 +140,19 @@ export function changes(store: Store, tags: string[], now: number, windowMs: num
  * changed answer arrives, so that what was built from the old one goes.
  */
 export function enqueueAgain(store: Store, tags: string[], now: number, windowMs: number) {
-	let version = store.get<number>('version') ?? 0
 	for (const tag of tags) {
 		const changedAt = store.get<number>(changedKey(tag))
 		if (
 			changedAt === undefined ||
 			changedAt <= now - windowMs ||
 			(store.get<number>(againKey(tag)) ?? -1) >= changedAt ||
-			store.get(`tag:${tag}`)
+			store.get(tagKey(tag))
 		) {
 			continue
 		}
 		store.put(againKey(tag), changedAt)
-		store.put<Pending>(`tag:${tag}`, {
-			tag,
-			due: now + FLUSH_DELAY_MS,
-			version: ++version,
-			again: true,
-		})
+		store.put<Pending>(tagKey(tag), { tag, due: now + FLUSH_DELAY_MS, again: true })
 	}
-	store.put('version', version)
 }
 
 export function enqueueTags(store: Store, tags: string[], now: number, windowMs: number) {
@@ -167,11 +161,12 @@ export function enqueueTags(store: Store, tags: string[], now: number, windowMs:
 	const due = pendingRows(store)
 		.filter((row) => row.due - now >= JOIN_MIN_MS)
 		.reduce((min, row) => Math.min(min, row.due), now + FLUSH_DELAY_MS)
-	let version = store.get<number>('version') ?? 0
 	for (const tag of tags) {
-		store.put<Pending>(`tag:${tag}`, { tag, due, version: ++version })
+		const row = store.get<Pending>(tagKey(tag))
+		// Never later, or a tag that keeps changing is never flushed
+		const earliest = row && !row.again ? Math.min(row.due, due) : due
+		store.put<Pending>(tagKey(tag), { tag, due: earliest, changedAt: now })
 	}
-	store.put('version', version)
 	if (pendingRows(store).length > EVERYTHING_ABOVE) {
 		store.put(EVERYTHING_KEY, now)
 	}
@@ -201,12 +196,14 @@ export async function flushTags(store: Store, effects: Effects) {
 		store.put('calls', (store.get<number>('calls') ?? 0) + 1)
 	}
 
+	let startedAt: number
 	try {
 		// A delayed flush can be past the window of its change, while a render
 		// from before the purge is still running
 		record(store, changed.map(flushedKey), effects.now(), effects.windowMs)
 		// Data first, so a page rendered after its purge cannot read the old data
 		spend()
+		startedAt = effects.now()
 		await effects.invalidate(target)
 		if (plan.everything || changed.length) {
 			await effects.sleep(FLUSH_DELAY_MS)
@@ -230,11 +227,19 @@ export async function flushTags(store: Store, effects: Effects) {
 
 	store.delete('failures')
 	store.delete('retryAt')
-	for (const flushed of plan.batch) {
-		const key = `tag:${flushed.tag}`
-		// Enqueued again during the flush: it still has to go out
-		if (store.get<Pending>(key)?.version === flushed.version) {
-			store.delete(key)
+	const early: { tag: string; changedAt: number }[] = []
+	for (const { tag } of plan.batch) {
+		const changedAt = store.get<Pending>(tagKey(tag))?.changedAt
+		// Too soon after its latest change, or before it: it has to go out again
+		if (changedAt !== undefined && changedAt > startedAt - JOIN_MIN_MS) {
+			early.push({ tag, changedAt })
+		} else {
+			store.delete(tagKey(tag))
 		}
+	}
+	// Together, as each flush costs calls
+	const due = early.reduce((max, row) => Math.max(max, row.changedAt), 0) + FLUSH_DELAY_MS
+	for (const row of early) {
+		store.put<Pending>(tagKey(row.tag), { ...row, due })
 	}
 }

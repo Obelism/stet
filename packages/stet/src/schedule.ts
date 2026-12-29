@@ -6,7 +6,7 @@ export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 20, refillPerMinute
 
 export type Bucket = { tokens: number; at: number }
 /** `again` purges a tag a second time, which is not a change. */
-export type Pending = { tag: string; due: number; version: number; again?: boolean }
+export type Pending = { tag: string; due: number; changedAt?: number; again?: boolean }
 
 export const FLUSH_DELAY_MS = 1000
 /** A flush that is about to start is not joined: the change needs its delay. */
@@ -24,10 +24,13 @@ export function refill(bucket: Bucket | undefined, budget: PurgeBudget, now: num
 }
 
 export function planFlush(rows: Pending[], tokens: number, retryAt: number, now: number) {
-	const due = rows.filter((row) => row.due <= now).sort((a, b) => a.due - b.due)
-	if (!due.length || now < retryAt || tokens < CALLS_PER_FLUSH) {
+	if (!rows.some((row) => row.due <= now) || now < retryAt || tokens < CALLS_PER_FLUSH) {
 		return
 	}
+	// A change that had its delay goes along, or it would wait for this flush to end
+	const due = rows
+		.filter((row) => row.due <= now || (row.changedAt ?? Infinity) <= now - JOIN_MIN_MS)
+		.sort((a, b) => a.due - b.due)
 	const everything = due.length > EVERYTHING_ABOVE
 	return { everything, batch: everything ? due : due.slice(0, 100) }
 }

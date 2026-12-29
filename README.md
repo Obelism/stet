@@ -203,9 +203,11 @@ Whatever finishes after the enqueue is short-lived, and whatever finished before
 it was stored before the purge a second later. A flush that the budget or a back
 off delays records its tags again just before it purges. A render that was
 running during a purge has to finish within the window, which is why it can not
-be shorter than 10 seconds. Set `settle` above the longest the source has been
-seen to waver. During that time a shown page reloads its data every 15 seconds,
-and renders about once a second.
+be shorter than 10 seconds. A tag that keeps changing is flushed about a second
+after its first change, as far as the budget allows, and again for changes that
+came too late for that flush. Set `settle` above the longest the source
+has been seen to waver. During that time a shown page reloads its data every 15
+seconds, and renders about once a second.
 When the `Revalidator` can not be reached, everything counts as settling.
 With `debugDataReads` (`src/stet.ts`), such a page has an `X-Data-Reads`
 header: for each data it read, the state, the start of the ETag and the cache
