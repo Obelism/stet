@@ -58,7 +58,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 	setStatic(isStatic)
 	const { waku } = options
 	const pages = pageRoutes(files, declared, options.pages)
-	const bypasses = bypassMatcher(options.bypass)
+	const shouldBypass = bypassMatcher(options.bypass)
 	// In `waku dev` and the build, not in production's logs
 	if (isUncachedRuntime()) {
 		for (const warning of [
@@ -227,9 +227,9 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		const page = toPageRequest(request, pages)
 		if (isUncachedRuntime()) {
 			// Rebuilt without a cache too, so a page reads what it would when deployed
-			return waku.fetch(page && !bypasses?.(request) ? page.request : request, env)
+			return waku.fetch(page && !shouldBypass?.(request) ? page.request : request, env)
 		}
-		if (bypasses?.(request)) {
+		if (shouldBypass?.(request)) {
 			return (await liveFile(request)) ?? waku.fetch(request, env)
 		}
 		const response = page ? await cached(page.request) : await staticFile(request)

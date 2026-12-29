@@ -126,33 +126,22 @@ makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 
 ### What runs when
 
-A dynamic page is answered in one of these ways. The last column is a page that
-was rendered at build time.
+| The answer comes from    | `onRequest` and `bypass` run | Middleware and the render run | They see cookies and `Authorization` | `Cache-Control` to the visitor |
+| ------------------------ | ---------------------------- | ----------------------------- | ------------------------------------ | ------------------------------ |
+| The cache (hit)          | yes                          | no                            |                                      | Stet's                         |
+| A render to cache (miss) | yes                          | yes                           | no                                   | Stet's                         |
+| A bypass                 | yes                          | yes                           | yes                                  | the app's own                  |
+| A route without a policy | yes                          | yes                           | yes                                  | the app's own                  |
+| A file from the build    | only with `run_worker_first` | no                            |                                      | the assets'                    |
 
-|                                 | Hit          | Miss                                                | Refresh                                 | Bypass            | Uncached route    | Prerendered file                     |
-| ------------------------------- | ------------ | --------------------------------------------------- | --------------------------------------- | ----------------- | ----------------- | ------------------------------------ |
-| `onRequest`                     | yes          | yes                                                 | no                                      | yes               | yes               | only with `run_worker_first`         |
-| `bypass`                        | yes, `false` | yes, `false`                                        | no                                      | yes, `true`       | yes, `false`      | only with `run_worker_first`         |
-| Hono middleware                 | no           | yes                                                 | yes                                     | yes               | yes               | no                                   |
-| Render                          | no           | yes                                                 | yes                                     | yes               | yes               | no                                   |
-| Cookies and `Authorization` in: |              |                                                     |                                         |                   |                   |                                      |
-| - `onRequest` and `bypass`      | yes          | yes                                                 | do not run                              | yes               | yes               | with `run_worker_first`              |
-| - middleware and render         | do not run   | no                                                  | no                                      | yes               | yes               | do not run                           |
-| `Set-Cookie` can be sent by     | `onRequest`  | all three; only `onRequest`'s keeps the page stored | middleware and render; see below        | all three         | all three         | `onRequest`, with `run_worker_first` |
-| `Cache-Control` to the visitor  | Stet's (1)   | Stet's (1)                                          | Stet's (1), if the visitor waits for it | the app's own (2) | the app's own (2) | the assets' (3)                      |
-
-"All three" is `onRequest`, middleware and the render. A response that gets a
-cookie from `onRequest` is made `private`.
-
-1. `public, max-age=0, must-revalidate`, or `private, no-store` when the page
-   can't be stored: a `Set-Cookie`, a failed render or a status other than 200
-   and 404.
-2. Stet adds none, and does not store the answer.
-3. `public, max-age=0, must-revalidate`, unless `public/_headers` says otherwise.
-
-A refresh is the cache asking for a page it has. In the background nobody gets
-the answer, so a cookie in it is lost. A visitor who has to wait for it does get
-the cookie. Either way an answer with a cookie is not stored.
+- When the cache refreshes a page in the background, middleware and the render run
+  as on a miss, and nobody gets the answer.
+- Stet's `Cache-Control` is `public, max-age=0, must-revalidate`, or
+  `private, no-store` for a page that can't be stored, such as one with a
+  `Set-Cookie`. An answer that gets a cookie from `onRequest` is made `private`,
+  and the page itself stays cached.
+- A bypass or a route without a policy is never stored by Stet.
+- With `run_worker_first`, a bypass renders a prerendered page live too.
 
 Middleware does not run on a hit, and on a miss or refresh it sees no cookies.
 So decide in `onRequest` what every visit needs, such as a cookie for an A/B
@@ -164,6 +153,9 @@ export default defineStet({
 	bypass: { cookies: ['session'], accept: ['text/markdown'] },
 })
 ```
+
+Cookie names match exactly. List every name, as a library may add a prefix or a
+number, such as `__Secure-session` or `session.0`.
 
 Middleware can only renew a session when the session cookie is in `bypass`. A
 page rendered at build time also needs `run_worker_first`. Middleware that sets a
