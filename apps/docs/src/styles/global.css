@@ -1,0 +1,282 @@
+@font-face {
+	font-family: 'Geist';
+	font-weight: 400 900;
+	src: url('/fonts/Geist-core.woff2') format('woff2');
+	font-display: swap;
+	unicode-range: U+0020-007E, U+00A0, U+2013-2014, U+2018-2019, U+201C-201D, U+2026;
+}
+
+@font-face {
+	font-family: 'Geist';
+	font-weight: 400 900;
+	src: url('/fonts/Geist-ext.woff2') format('woff2');
+	font-display: swap;
+	unicode-range:
+		U+00A1-00AC, U+00AE-0113, U+0116-012B, U+012E-0137, U+0139-013E, U+0141-0148, U+014A-014D,
+		U+0150-017E, U+0192, U+0219, U+021B, U+02D9-02DA, U+03C0, U+1E83, U+2020, U+2022, U+2039-203A,
+		U+20AC, U+2122, U+2190-2193, U+2197, U+21B3, U+21B5, U+2202, U+2206, U+2211-2212, U+221A,
+		U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CF;
+}
+
+@font-face {
+	font-family: 'Geist Mono';
+	font-weight: 400 900;
+	src: url('/fonts/GeistMono-core.woff2') format('woff2');
+	font-display: swap;
+	unicode-range: U+0020-007E, U+00A0, U+2013-2014, U+2018-2019, U+201C-201D, U+2026;
+}
+
+@font-face {
+	font-family: 'Geist Mono';
+	font-weight: 400 900;
+	src: url('/fonts/GeistMono-ext.woff2') format('woff2');
+	font-display: swap;
+	unicode-range:
+		U+00A1-00AC, U+00AE-0113, U+0116-012B, U+012E-0131, U+0134-0137, U+0139-013E, U+0141-0148,
+		U+014A-014D, U+0150-017E, U+0192, U+0219, U+021B, U+02D9-02DA, U+03C0, U+1E83, U+2020, U+2022,
+		U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2197, U+21B3, U+21B5, U+2202, U+2206, U+2211-2212,
+		U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+2500, U+2502, U+250C, U+2510, U+2514,
+		U+2518, U+25CF;
+}
+
+@font-face {
+	font-family: 'Geist Fallback';
+	src: local('Arial'), local('ArialMT'), local('Liberation Sans');
+	size-adjust: 104.7553%;
+	ascent-override: 95.9379%;
+	descent-override: 28.1609%;
+	line-gap-override: 0%;
+}
+
+:root {
+	color-scheme: light dark;
+
+	/* Obelism foundation tokens */
+	--page: 255, 255, 255;
+	--tile: 242, 240, 236;
+	--actions: 232, 229, 223;
+	--foreground: 23, 22, 20;
+	--soft: 68, 64, 60;
+	/* A step darker than the foundation's, for 4.5:1 on the actions fill too */
+	--muted: 98, 93, 87;
+	--hairline: 220, 216, 209;
+	--border: 138, 132, 124;
+	--accent: 212, 130, 30;
+	--focus: 176, 98, 0;
+
+	--font-base: 'Geist', 'Geist Fallback', system-ui, sans-serif;
+	--font-mono: 'Geist Mono', ui-monospace, monospace;
+	--radius-tile: 14px;
+	--space-tile: 0.375rem;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--page: 13, 12, 11;
+		--tile: 29, 27, 25;
+		--actions: 45, 43, 40;
+		--foreground: 242, 240, 236;
+		--soft: 214, 210, 204;
+		--muted: 160, 154, 146;
+		--hairline: 64, 61, 57;
+		--border: 112, 108, 102;
+		--focus: 212, 130, 30;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	-webkit-text-size-adjust: 100%;
+}
+
+body {
+	margin: 0;
+	background: rgb(var(--page));
+	color: rgb(var(--foreground));
+	font: 400 1rem/1.6 var(--font-base);
+	-webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+	font-weight: 500;
+	letter-spacing: -0.025em;
+	line-height: 1.15;
+	text-wrap: balance;
+}
+
+p {
+	text-wrap: pretty;
+}
+
+a {
+	color: inherit;
+}
+
+code {
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+}
+
+::selection {
+	background: rgb(var(--foreground));
+	color: rgb(var(--page));
+}
+
+:focus-visible {
+	outline: 2px solid rgb(var(--focus));
+	outline-offset: 2px;
+}
+
+.shell {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-tile);
+	max-width: 90rem;
+	min-height: 100vh;
+	margin-inline: auto;
+	padding: var(--space-tile);
+}
+
+.shell > main:focus {
+	outline: none;
+}
+
+.skip {
+	position: absolute;
+	top: 0.75rem;
+	left: 0.75rem;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+	padding-inline: 1.25rem;
+	border-radius: 999px;
+	background: rgb(var(--foreground));
+	color: rgb(var(--page));
+}
+
+.skip:not(:focus) {
+	clip-path: inset(50%);
+	pointer-events: none;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	margin: 0;
+}
+
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 2.75rem;
+	padding-inline: 1.25rem;
+	border-radius: 999px;
+	background: rgb(var(--foreground));
+	color: rgb(var(--page));
+	font-weight: 500;
+	font-size: 0.9375rem;
+	text-decoration: none;
+}
+
+.button:hover {
+	opacity: 0.88;
+}
+
+.button.quiet {
+	background: rgb(var(--actions));
+	color: rgb(var(--foreground));
+}
+
+/* Code blocks, from the Markdown plugin */
+.code {
+	min-width: 0;
+	margin: 0;
+	border-radius: var(--radius-tile);
+	background: rgb(var(--code, var(--tile)));
+	overflow: hidden;
+
+	figcaption {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0 0.25rem 0 1rem;
+		border-bottom: 1px solid rgba(var(--border), 0.3);
+		font: 0.8125rem var(--font-mono);
+		color: rgb(var(--muted));
+	}
+
+	/* Right to left puts the ellipsis at the start, `bdi` keeps the name in order */
+	figcaption span {
+		min-width: 0;
+		overflow: hidden;
+		direction: rtl;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	bdi {
+		direction: ltr;
+	}
+
+	button {
+		min-width: 4.5rem;
+		min-height: 2.75rem;
+		border: 0;
+		border-radius: 999px;
+		background: none;
+		color: rgb(var(--soft));
+		font: 500 0.8125rem var(--font-base);
+		cursor: pointer;
+	}
+
+	button:hover {
+		color: rgb(var(--foreground));
+	}
+
+	pre {
+		margin: 0;
+		padding: 0.875rem 1rem;
+		overflow-x: auto;
+		font: 0.8125rem/1.65 var(--font-mono);
+		tab-size: 2;
+	}
+
+	pre:focus-visible {
+		outline-offset: -2px;
+	}
+
+	code {
+		font-size: inherit;
+	}
+}
+
+.shiki span {
+	color: var(--shiki-light);
+}
+
+@media (prefers-color-scheme: dark) {
+	.shiki span {
+		color: var(--shiki-dark);
+	}
+}
+
+@media (scripting: none) {
+	.code button {
+		visibility: hidden;
+	}
+}

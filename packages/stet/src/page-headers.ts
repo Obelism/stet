@@ -1,0 +1,76 @@
+import type { PagePolicy } from './routes.ts'
+import { tagsFit } from './tags.ts'
+
+const NOT_FOUND_MAX_AGE = 60
+const DEGRADED_MAX_AGE = 15
+// Enough for a burst to collapse into one render
+const SETTLING_MAX_AGE = 1
+const STALE_IF_ERROR = 86_400
+
+export type RenderOutcome = {
+	status: number | 'unresolved'
+	hasSetCookie: boolean
+	renderError: boolean
+	versionMatches: boolean
+	tags: string[]
+	degraded: boolean
+	/** Its data changed recently, and is itself cached briefly. */
+	settling?: boolean
+	/** Something it shows was removed lately. */
+	removed?: boolean
+}
+
+export function decidePageHeaders(
+	outcome: RenderOutcome,
+	policy: PagePolicy,
+): Record<string, string> {
+	const { status, tags } = outcome
+	if (
+		(status !== 200 && status !== 404) ||
+		outcome.hasSetCookie ||
+		outcome.renderError ||
+		!outcome.versionMatches ||
+		!tagsFit(tags)
+	) {
+		return { 'Cache-Control': 'private, no-store' }
+	}
+
+	let maxAge = policy.maxAge
+	let swr = policy.swr
+	let staleIfError = policy.staleIfError ?? STALE_IF_ERROR
+	if (status === 404) {
+		maxAge = Math.min(maxAge, NOT_FOUND_MAX_AGE)
+		swr = 0
+		staleIfError = 0
+	}
+	// A degraded render may call the source again, so it stays longer
+	if (outcome.degraded || outcome.settling) {
+		maxAge = Math.min(maxAge, outcome.degraded ? DEGRADED_MAX_AGE : SETTLING_MAX_AGE)
+		swr = 0
+	}
+
+	if (outcome.removed) {
+		staleIfError = 0
+	}
+
+	const edge = ['public', `max-age=${maxAge}`]
+	if (swr) {
+		edge.push(`stale-while-revalidate=${swr}`)
+	}
+	if (staleIfError) {
+		edge.push(`stale-if-error=${staleIfError}`)
+	}
+	return {
+		'Cloudflare-CDN-Cache-Control': edge.join(', '),
+		'Cache-Control': 'public, max-age=0, must-revalidate',
+		...(tags.length && { 'Cache-Tag': tags.join(',') }),
+	}
+}
+
+export function withoutVaryOnEtags(vary: string | null) {
+	return (vary ?? '')
+		.split(',')
+		.map((name) => name.trim())
+		.filter((name) => name && name.toLowerCase() !== 'x-waku-etags')
+		.join(', ')
+}

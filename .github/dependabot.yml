@@ -1,0 +1,50 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ['/', '/probe']
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    # A dependency joins the first group that names it
+    groups:
+      fontsource:
+        patterns: ['@fontsource*']
+      # Only the apps use these, so they come as one pull request
+      apps:
+        patterns:
+          - '@babel/*'
+          - '@obelism/content*'
+          - '@obelism/react-svg'
+          - '@rolldown/plugin-babel'
+          - '@shopify/*'
+          - babel-plugin-react-compiler
+          - cn
+          - htmlparser2
+          - marked
+          - shiki
+          - zod
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Pinned exactly: Stet relies on Waku internals, so an upgrade is checked by hand
+      - dependency-name: waku
+      # Version 2 no longer reads wrangler.jsonc
+      - dependency-name: '@cloudflare/vite-plugin'
+        update-types: ['version-update:semver-major']
+      # React Compiler 1.0.0 silently skips components under Babel 8
+      - dependency-name: '@babel/core'
+        update-types: ['version-update:semver-major']
+      # Version 6 draws the serif at optical size 18 instead of 16, which reflows the shop
+      - dependency-name: '@fontsource-variable/newsreader'
+        update-types: ['version-update:semver-major']
+      # The workspace package
+      - dependency-name: '@obelism/stet'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ['*']

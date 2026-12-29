@@ -1,0 +1,77 @@
+import { createHmac } from 'node:crypto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWebhook } from '../src/webhook.ts'
+import { env } from './cloudflare-workers.ts'
+
+const MB = 1024 * 1024
+
+const enqueue = vi.fn(async () => {})
+const webhook = createWebhook({ secret: () => 'secret', header: 'X-Signature', tags: () => ['a'] })
+
+const signed = (body: string, headers: Record<string, string> = {}) =>
+	new Request('https://shop.test/webhook', {
+		method: 'POST',
+		body,
+		headers: {
+			'X-Signature': createHmac('sha256', 'secret').update(body).digest('base64'),
+			...headers,
+		},
+	})
+
+const payload = (size: number) => JSON.stringify('x'.repeat(size - 2))
+
+describe('createWebhook body limit', () => {
+	beforeEach(() => {
+		enqueue.mockClear()
+		env.REVALIDATOR = { getByName: () => ({ enqueue }) }
+	})
+
+	it('accepts a body of exactly 1 MB', async () => {
+		expect((await webhook(signed(payload(MB)))).status).toBe(202)
+		expect(enqueue).toHaveBeenCalledWith(['a'])
+	})
+	it('rejects a body over 1 MB', async () => {
+		expect((await webhook(signed(payload(MB + 1)))).status).toBe(413)
+		expect(enqueue).not.toHaveBeenCalled()
+	})
+	it('rejects on the announced size, without reading', async () => {
+		const request = signed('{}', { 'Content-Length': String(MB + 1) })
+		expect((await webhook(request)).status).toBe(413)
+		expect(request.bodyUsed).toBe(false)
+	})
+	it('stops reading a body that announced a smaller size', async () => {
+		let pulled = 0
+		const endless = new ReadableStream({
+			pull: (controller) => {
+				pulled++
+				controller.enqueue(new Uint8Array(MB / 4))
+			},
+		})
+		const request = new Request('https://shop.test/webhook', {
+			method: 'POST',
+			body: endless,
+			headers: { 'Content-Length': '2' },
+			duplex: 'half',
+		} as RequestInit)
+		expect((await webhook(request)).status).toBe(413)
+		expect(pulled).toBeLessThan(10)
+	})
+})
+
+describe('createWebhook tags', () => {
+	it('can read the headers, such as the topic', async () => {
+		env.REVALIDATOR = { getByName: () => ({ enqueue }) }
+		const byTopic = createWebhook({
+			secret: () => 'secret',
+			header: 'X-Signature',
+			tags: (_, headers) => [headers.get('X-Topic')!],
+		})
+		await byTopic(signed('{}', { 'X-Topic': 'items/update' }))
+		expect(enqueue).toHaveBeenCalledWith(['items/update'])
+	})
+
+	it('takes the signature from the given header only', async () => {
+		const other = createWebhook({ secret: () => 'secret', header: 'X-Other', tags: () => ['a'] })
+		expect((await other(signed('{}'))).status).toBe(401)
+	})
+})

@@ -1,0 +1,391 @@
+.figure {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	gap: 0.75rem;
+	width: 100%;
+	max-width: 30rem;
+	margin: 0 auto;
+
+	figcaption {
+		max-width: 24rem;
+		font-size: 0.875rem;
+		color: rgb(var(--muted));
+		text-align: center;
+	}
+}
+
+.stage {
+	width: 100%;
+	padding: 1rem;
+	border-radius: var(--radius-tile);
+	background: rgb(var(--page));
+
+	ul {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	code {
+		font-size: 0.75rem;
+	}
+}
+
+.versions {
+	display: grid;
+	justify-content: center;
+	margin-bottom: 0.75rem;
+
+	span {
+		grid-area: 1 / 1;
+		justify-self: center;
+		padding: 0.25rem 0.75rem;
+		border-radius: 999px;
+		font-size: 0.8125rem;
+		white-space: nowrap;
+	}
+}
+
+.before {
+	background: rgb(var(--actions));
+	opacity: 0;
+	animation: before 10s infinite;
+}
+
+.after {
+	background: rgb(var(--foreground));
+	color: rgb(var(--page));
+	animation: after 10s infinite;
+}
+
+.label {
+	margin: 0.5rem 0;
+	font-size: 0.8125rem;
+	color: rgb(var(--muted));
+}
+
+.page {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	aspect-ratio: 3 / 4;
+	padding: 0.375rem;
+	border: 1px dashed rgb(var(--border));
+	border-radius: 8px;
+
+	code {
+		position: relative;
+		color: rgb(var(--soft));
+	}
+}
+
+.fill {
+	position: absolute;
+	inset: -1px;
+	display: flex;
+	flex-direction: column;
+	gap: 0.3125rem;
+	padding: 0.5rem 0.375rem;
+	border: 1px solid rgb(var(--border));
+	border-radius: 8px;
+	background: rgb(var(--tile));
+
+	i {
+		height: 0.3125rem;
+		border-radius: 999px;
+		background: rgb(var(--border));
+	}
+
+	i:first-child {
+		height: 40%;
+		border-radius: 4px;
+		opacity: 0.45;
+	}
+
+	i:last-child {
+		width: 60%;
+	}
+}
+
+.feeds {
+	height: 1.5rem;
+
+	li {
+		display: flex;
+		justify-content: center;
+	}
+
+	li::before {
+		content: '';
+		width: 1px;
+		background: rgb(var(--border));
+	}
+}
+
+.data {
+	display: block;
+	padding: 0.625rem 0.25rem;
+	border-radius: 8px;
+	background: rgb(var(--foreground));
+	color: rgb(var(--page));
+	text-align: center;
+}
+
+.stet {
+	display: block;
+	width: 100%;
+	height: 0.75rem;
+
+	line {
+		stroke: rgb(var(--foreground));
+		stroke-width: 4;
+		stroke-linecap: round;
+		stroke-dasharray: 0 9;
+	}
+}
+
+.stage .label:last-child {
+	margin-bottom: 0;
+}
+
+.page:nth-child(1) .fill {
+	animation: refill-1 10s infinite;
+}
+.page:nth-child(2) .fill {
+	animation: refill-2 10s infinite;
+}
+.page:nth-child(3) .fill {
+	animation: refill-3 10s infinite;
+}
+.page:nth-child(4) .fill {
+	animation: refill-4 10s infinite;
+}
+.stet {
+	animation: after 10s infinite;
+}
+
+/* A connector darkens while its page renders from the data */
+.feeds li:nth-child(1)::before {
+	animation: feed-1 10s infinite;
+}
+.feeds li:nth-child(2)::before {
+	animation: feed-2 10s infinite;
+}
+.feeds li:nth-child(3)::before {
+	animation: feed-3 10s infinite;
+}
+.feeds li:nth-child(4)::before {
+	animation: feed-4 10s infinite;
+}
+
+.pause {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-height: 2.75rem;
+	padding-inline: 1rem;
+	border-radius: 999px;
+	font-size: 0.875rem;
+	color: rgb(var(--soft));
+	cursor: pointer;
+	user-select: none;
+}
+
+.pause:hover,
+.pause:has(input:checked) {
+	background: rgb(var(--actions));
+	color: rgb(var(--foreground));
+}
+
+.pause:has(input:checked)::before {
+	content: '✓' / '';
+}
+
+.pause:has(input:focus-visible) {
+	outline: 2px solid rgb(var(--focus));
+	outline-offset: 2px;
+}
+
+.figure:has(input:checked) *,
+.figure:has(input:checked) *::before {
+	animation-play-state: paused !important;
+}
+
+/* The loop: version 1, the deploy at 30%, then one page after another */
+@keyframes before {
+	0%,
+	29% {
+		opacity: 1;
+	}
+	30%,
+	97% {
+		opacity: 0;
+	}
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes after {
+	0%,
+	29% {
+		opacity: 0;
+	}
+	30%,
+	97% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+@keyframes refill-1 {
+	0%,
+	29% {
+		opacity: 1;
+	}
+	30%,
+	47% {
+		opacity: 0;
+	}
+	52%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes refill-2 {
+	0%,
+	29% {
+		opacity: 1;
+	}
+	30%,
+	55% {
+		opacity: 0;
+	}
+	60%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes refill-3 {
+	0%,
+	29% {
+		opacity: 1;
+	}
+	30%,
+	63% {
+		opacity: 0;
+	}
+	68%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes refill-4 {
+	0%,
+	29% {
+		opacity: 1;
+	}
+	30%,
+	71% {
+		opacity: 0;
+	}
+	76%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes feed-1 {
+	0%,
+	39% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+	40%,
+	52% {
+		width: 3px;
+		background: rgb(var(--foreground));
+	}
+	53%,
+	100% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+}
+@keyframes feed-2 {
+	0%,
+	47% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+	48%,
+	60% {
+		width: 3px;
+		background: rgb(var(--foreground));
+	}
+	61%,
+	100% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+}
+@keyframes feed-3 {
+	0%,
+	55% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+	56%,
+	68% {
+		width: 3px;
+		background: rgb(var(--foreground));
+	}
+	69%,
+	100% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+}
+@keyframes feed-4 {
+	0%,
+	63% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+	64%,
+	76% {
+		width: 3px;
+		background: rgb(var(--foreground));
+	}
+	77%,
+	100% {
+		width: 1px;
+		background: rgb(var(--border));
+	}
+}
+
+/* A still: the deploy has happened, half of the pages are back */
+@media (prefers-reduced-motion: reduce) {
+	.figure *,
+	.figure *::before {
+		animation: none !important;
+	}
+
+	.page:nth-child(n + 3) .fill {
+		opacity: 0;
+	}
+
+	.feeds li:nth-child(n + 3)::before {
+		width: 3px;
+		background: rgb(var(--foreground));
+	}
+
+	.pause {
+		display: none;
+	}
+}

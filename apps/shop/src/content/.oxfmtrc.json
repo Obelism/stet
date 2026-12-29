@@ -1,0 +1,9 @@
+{
+  "ignorePatterns": ["content-types.ts"],
+  "semi": true,
+  "singleQuote": false,
+  "sortImports": {},
+  "tabWidth": 2,
+  "trailingComma": "all",
+  "useTabs": false
+}

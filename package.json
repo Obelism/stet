@@ -1,0 +1,40 @@
+{
+	"name": "stet-monorepo",
+	"private": true,
+	"license": "MIT",
+	"workspaces": [
+		"packages/*",
+		"apps/*"
+	],
+	"type": "module",
+	"scripts": {
+		"prepare": "npm run build -w @obelism/stet",
+		"build": "npm run build -w stet-example",
+		"deploy": "npm run deploy -w stet-source && npm run deploy -w stet-example",
+		"pretypecheck": "npm run build -w @obelism/stet",
+		"typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p e2e",
+		"pretest": "npm run build -w @obelism/stet",
+		"test": "vitest run",
+		"pretest:content": "npm run build -w @obelism/stet",
+		"content:fetch": "node apps/docs/content-test/fetch.ts",
+		"content:check": "vitest run -c vitest.content.config.ts",
+		"test:content": "npm run content:fetch && npm run content:check",
+		"test:tarball": "node apps/docs/test/tarball.ts",
+		"e2e": "node --test --test-concurrency=1 e2e/*.test.ts",
+		"lint": "oxlint",
+		"format": "oxfmt --write .",
+		"format:check": "oxfmt --check .",
+		"test:create": "node packages/create-stet/test/tarball.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^26.0.0",
+		"oxfmt": "^0.84.0",
+		"oxlint": "^1.99.0",
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.177.0"
+	},
+	"engines": {
+		"node": ">=26"
+	}
+}

@@ -1,0 +1,35 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	// The live Worker: another name would be a new one, without its data
+	"name": "waku-cf-poc-shop",
+	// For `wrangler types`, to type COUNTER
+	"main": "./src/worker.ts",
+	"compatibility_date": "2026-12-26",
+	// The custom domain shares its zone with Content: without this flag, a
+	// fetch from there to the API skips its route
+	"compatibility_flags": ["global_fetch_strictly_public"],
+	"workers_dev": true,
+	"routes": [{ "pattern": "waku-photo-studio.obelism.studio", "custom_domain": true }],
+	"observability": { "enabled": true, "traces": { "enabled": true } },
+	"secrets": {
+		"required": [
+			"NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN",
+			"NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN",
+			"CONTENT_DELIVERY_TOKEN",
+			"CONTENT_SPACE_ID",
+			"CONTENT_ENVIRONMENT",
+			"SHOPIFY_WEBHOOK_SECRET",
+		],
+	},
+	"kv_namespaces": [{ "binding": "DATA_FALLBACK", "id": "f7d149c7da9b4b91acd30ae915e2d8c9" }],
+	// Images that are not cached, per client. A first visit of `/` can make 100
+	"ratelimits": [
+		{ "name": "IMAGE_LIMIT", "namespace_id": "4101", "simple": { "limit": 1000, "period": 60 } },
+	],
+	"durable_objects": {
+		"bindings": [{ "name": "COUNTER", "class_name": "CallCounter" }],
+	},
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["RateLimiter", "Revalidator", "CallCounter"] },
+	],
+}

@@ -1,0 +1,35 @@
+import type { ImageOptions } from './image-route.ts'
+import type { PagePolicies } from './routes.ts'
+import type { PurgeBudget } from './schedule.ts'
+
+/** A response answers the request. Headers are added to the response, after the cache. */
+export type GatewayResult = Response | { responseHeaders?: Headers } | undefined | void
+
+/** What the Worker does at run time. The default export of `src/stet.ts`. */
+export type StetOptions = {
+	/**
+	 * Cache policies by path, for the pages that don't export a `pageCache` of
+	 * their own.
+	 */
+	pages?: PagePolicies
+	/** Renders without the cache, for draft mode and previews. */
+	bypass?: (request: Request) => boolean
+	/**
+	 * Runs for every request that reaches the Worker, before the cache. Read the
+	 * body only when answering.
+	 */
+	onRequest?: (request: Request, ctx: ExecutionContext) => GatewayResult | Promise<GatewayResult>
+	purgeBudget?: PurgeBudget
+	/**
+	 * Seconds after a change in which the source may still answer with the old
+	 * value. What is read then is only cached briefly. 30 by default, at least 10.
+	 */
+	settle?: number
+	/** Says in an `X-Data-Reads` header what a page that may be old was built from. */
+	debugDataReads?: boolean
+	/** Serves `/_image` for the `Image` component, from these sources only. */
+	images?: ImageOptions
+}
+
+/** Types the options in `src/stet.ts`. */
+export const defineStet = (options: StetOptions): StetOptions => options

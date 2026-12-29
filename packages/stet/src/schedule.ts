@@ -1,0 +1,50 @@
+// Purge and invalidate calls are limited per account: 5 a minute, 25 at once
+export type PurgeBudget = { capacity: number; refillPerMinute: number }
+
+export const DEFAULT_PURGE_BUDGET: PurgeBudget = { capacity: 20, refillPerMinute: 4 }
+
+export type Bucket = { tokens: number; at: number }
+/** `again` purges a tag a second time, which is not a change. */
+export type Pending = { tag: string; due: number; version: number; again?: boolean }
+
+export const FLUSH_DELAY_MS = 1000
+/** A flush that is about to start is not joined: the change needs its delay. */
+export const JOIN_MIN_MS = 500
+const CALLS_PER_FLUSH = 2
+export const EVERYTHING_ABOVE = 500
+const MAX_BACKOFF_MS = 300_000
+
+export function refill(bucket: Bucket | undefined, budget: PurgeBudget, now: number): Bucket {
+	const gained = bucket ? ((now - bucket.at) / 60_000) * budget.refillPerMinute : 0
+	return {
+		tokens: Math.min(budget.capacity, (bucket?.tokens ?? budget.capacity) + gained),
+		at: now,
+	}
+}
+
+export function planFlush(rows: Pending[], tokens: number, retryAt: number, now: number) {
+	const due = rows.filter((row) => row.due <= now).sort((a, b) => a.due - b.due)
+	if (!due.length || now < retryAt || tokens < CALLS_PER_FLUSH) {
+		return
+	}
+	const everything = due.length > EVERYTHING_ABOVE
+	return { everything, batch: everything ? due : due.slice(0, 100) }
+}
+
+export function nextAlarm(
+	rows: Pending[],
+	bucket: Bucket,
+	budget: PurgeBudget,
+	retryAt: number,
+	now: number,
+) {
+	if (!rows.length) {
+		return
+	}
+	const missing = Math.max(0, CALLS_PER_FLUSH - bucket.tokens)
+	const tokensAt = now + Math.ceil((missing / budget.refillPerMinute) * 60_000)
+	const earliest = rows.reduce((min, row) => Math.min(min, row.due), Infinity)
+	return Math.max(earliest, retryAt, tokensAt)
+}
+
+export const backoff = (failures: number) => Math.min(MAX_BACKOFF_MS, 5000 * 2 ** (failures - 1))

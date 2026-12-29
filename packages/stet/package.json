@@ -1,0 +1,80 @@
+{
+	"name": "@obelism/stet",
+	"version": "0.1.0",
+	"description": "An opinionated Waku setup for Cloudflare Workers: static, cached and dynamic pages, with a data cache that survives deploys.",
+	"keywords": [
+		"cache",
+		"cloudflare",
+		"cloudflare-workers",
+		"react",
+		"react-server-components",
+		"waku"
+	],
+	"homepage": "https://stet.obelism.studio",
+	"bugs": "https://github.com/Obelism/stet/issues",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Obelism/stet.git",
+		"directory": "packages/stet"
+	},
+	"bin": {
+		"stet": "./dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"tsconfig.app.json"
+	],
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./worker": {
+			"types": "./dist/worker.d.ts",
+			"default": "./dist/worker.js"
+		},
+		"./entry": {
+			"types": "./dist/entry.d.ts",
+			"default": "./dist/entry.js"
+		},
+		"./vite": {
+			"types": "./dist/vite.d.ts",
+			"default": "./dist/vite.js"
+		},
+		"./image": {
+			"types": "./dist/image.d.ts",
+			"default": "./dist/image.js"
+		},
+		"./tsconfig.json": "./tsconfig.app.json"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json",
+		"prepack": "npm run build",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p test/types"
+	},
+	"dependencies": {
+		"devalue": "^6.0.4"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "^1.72.4",
+		"@cloudflare/workers-types": "^5.20261217.1",
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
+		"vite": "^8.4.6"
+	},
+	"peerDependencies": {
+		"@cloudflare/vite-plugin": "^1.72.4",
+		"react": "~19.3.1",
+		"react-dom": "~19.3.1",
+		"vite": "^8.0.0",
+		"waku": "1.0.0-rc.8"
+	},
+	"engines": {
+		"node": "^22.19.0 || ^24.0.0 || ^26.0.0"
+	}
+}

@@ -1,0 +1,135 @@
+@layer ui {
+  /* Zero specificity so a dialog's own class can set them. */
+  :where(.dialog) {
+    --dialog-dim: rgb(0 0 0 / 0.5);
+    --dialog-duration: 200ms;
+  }
+
+  :global(html):has(.dialog[open]) {
+    padding-inline-end: var(--dialog-scrollbar-width, 0);
+    overflow: hidden;
+  }
+
+  .dialog {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    /* Not a scroll container: focusing a control in an entering panel would scroll it into view. */
+    overflow: clip;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    outline: none;
+
+    &[open] {
+      display: grid;
+    }
+
+    &::backdrop {
+      background-color: transparent;
+      transition:
+        background-color var(--dialog-duration),
+        backdrop-filter var(--dialog-duration);
+    }
+
+    &[data-open][data-backdrop="dim"]::backdrop {
+      background-color: var(--dialog-dim);
+    }
+
+    &[data-open][data-backdrop="blur"]::backdrop {
+      background-color: rgb(0 0 0 / 0.3);
+      backdrop-filter: blur(8px);
+    }
+  }
+
+  .panel {
+    position: relative;
+    display: grid;
+    gap: 1.25rem;
+    width: 100%;
+    max-width: calc(100% - 2rem);
+    margin: auto;
+    padding: 1.25rem;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    transition:
+      opacity var(--dialog-duration),
+      scale var(--dialog-duration);
+
+    .dialog:not([data-open]) & {
+      opacity: 0;
+      scale: 0.95;
+    }
+
+    @media (width >= 40rem) {
+      max-width: 32rem;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  .close {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    display: flex;
+    border-radius: var(--radius);
+    opacity: 0.7;
+    transition: opacity 150ms;
+
+    @media (hover: hover) {
+      &:hover {
+        opacity: 1;
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+  }
+
+  .header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    text-align: center;
+
+    @media (width >= 40rem) {
+      text-align: left;
+    }
+  }
+
+  .footer {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 0.5rem;
+
+    @media (width >= 40rem) {
+      flex-direction: row;
+      justify-content: flex-end;
+    }
+  }
+
+  .title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.01em;
+  }
+
+  .description {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--muted-foreground);
+  }
+}
