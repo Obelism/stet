@@ -368,6 +368,10 @@ before it had a newer version of something in it.
   inside a cached page is cached with it.
 - `hardPurge(tags)` removes at once and skips the purge budget. See
   [Removing content](#removing-content).
+- With `placement` in `wrangler.jsonc` every request travels to that region, also
+  one for a cached page: from Amsterdam to a Worker in Seattle a hit took about
+  340 ms instead of 25. See
+  [the measurement](docs/platform-findings.md#placement-a-cache-hit-still-travels-to-the-placed-region).
 - `basePath` and `rscBase` have to be Waku's defaults.
 
 ## Releases
