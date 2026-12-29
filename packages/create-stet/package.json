@@ -1,6 +1,6 @@
 {
 	"name": "@obelism/create-stet",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Start a Stet app: Waku on Cloudflare Workers.",
 	"keywords": [
 		"cloudflare",
@@ -18,7 +18,7 @@
 		"directory": "packages/create-stet"
 	},
 	"bin": {
-		"create-stet": "./dist/index.js"
+		"create-stet": "dist/index.js"
 	},
 	"files": [
 		"dist",
