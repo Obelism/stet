@@ -12,6 +12,7 @@ export function stet({
 	devWorkers = [],
 	cssLayers = [],
 	static: isStatic = false,
+	remoteBindings,
 }: {
 	/**
 	 * The Worker's entry. Otherwise `main` of the Wrangler config, `src/worker.ts`,
@@ -29,6 +30,11 @@ export function stet({
 	 * Worker, so `onRequest` can't guard them.
 	 */
 	static?: boolean
+	/**
+	 * With `false`, the build and `waku dev` open no remote session for bindings
+	 * such as `AI`. Otherwise the Cloudflare Vite plugin decides.
+	 */
+	remoteBindings?: boolean
 } = {}) {
 	return {
 		environments: {
@@ -70,7 +76,7 @@ export function stet({
 					]
 				: []),
 			...(plugins as ReturnType<typeof cloudflarePlugins>),
-			...cloudflarePlugins({ worker, devWorkers, isStatic }),
+			...cloudflarePlugins({ worker, devWorkers, isStatic, remoteBindings }),
 		],
 	}
 }
