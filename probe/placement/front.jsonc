@@ -1,0 +1,12 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "stet-probe-front",
+	"main": "index.ts",
+	"compatibility_date": "2026-12-26",
+	"workers_dev": true,
+	"secrets": { "required": ["PROBE_TOKEN"] },
+	"services": [
+		{ "binding": "APP", "service": "stet-probe-placed", "entrypoint": "App" },
+		{ "binding": "DYNAMIC", "service": "stet-probe-placed", "entrypoint": "Dynamic" }
+	]
+}

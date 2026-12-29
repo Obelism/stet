@@ -124,6 +124,32 @@ Worker route in the same zone: the request went to the Worker that has the
 hostname as custom domain instead. The same code was served by the route when the
 visit came through `workers.dev`. `global_fetch_strictly_public` fixes it.
 
+## Placement: a cache hit still travels to the placed region
+
+Measured 2026-12-29 with `probe/placement`: a visitor in Amsterdam, a Worker
+placed at `aws:us-west-2` (it ran in Seattle), and one without placement. Three
+rounds of 60 requests each, over a warm connection; the medians of the rounds.
+Every `/page` was a `HIT`.
+
+| Setup                                                          | Cached page   | Uncached page |
+| -------------------------------------------------------------- | ------------- | ------------- |
+| No placement                                                   | 19 to 28 ms   | 14 to 25 ms   |
+| Placed                                                         | 313 to 352 ms | 315 to 321 ms |
+| Front without placement, service binding to the placed Worker  | 20 to 28 ms   | 302 to 310 ms |
+
+- The gateway is the default entrypoint and is not cached, so placement moves it,
+  and every hit goes there and back.
+- The cache of an entrypoint is asked before placement. So a front that calls the
+  cached entrypoint over a service binding gets the hit near the visitor, and an
+  uncached page takes no longer than without it.
+- Stet does not support such a front. The props of a service binding are fixed
+  in its config, while `App` gets the version and host of each request in them.
+  `onRequest`, `bypass`, the routes and the static files would have to move to
+  the front, as a second Worker to deploy in step with the app.
+
+To run it, deploy `placed.jsonc` first, then `near.jsonc` and `front.jsonc`, each
+with a secrets file that has `PROBE_TOKEN`. Delete them in reverse.
+
 ## Empty 500s from loopback calls on a first deploy
 
 For the first seconds of a new Worker, a `ctx.exports` loopback call can be
