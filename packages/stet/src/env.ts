@@ -14,6 +14,9 @@ export const DATA_REMOVED_HEADER = 'X-Data-Removed'
 /** On every answer of App and Data. A 5xx without it: the entrypoint never ran. */
 export const RAN_HEADER = 'X-Entrypoint-Ran'
 
+/** On a refresh that `noStore()` refused. */
+export const REFUSED_HEADER = 'X-Refresh-Refused'
+
 export const neverRan = (response: Response) =>
 	response.status >= 500 && !response.headers.has(RAN_HEADER)
 

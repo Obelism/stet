@@ -9,6 +9,7 @@ import {
 	isUncachedRuntime,
 	neverRan,
 	RAN_HEADER,
+	REFUSED_HEADER,
 	type AppProps,
 	type ImageProps,
 } from './env.ts'
@@ -85,10 +86,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Only the cache sends this here, to refresh what it has
 			const ifNoneMatch = request.headers.get('If-None-Match')
 			// A 5xx makes the cache keep serving the good page
-			const keepCached = () =>
+			const keepCached = (extra?: Record<string, string>) =>
 				new Response('Refresh failed', {
 					status: 503,
-					headers: { 'Cache-Control': 'private, no-store', [RAN_HEADER]: '1' },
+					headers: { 'Cache-Control': 'private, no-store', [RAN_HEADER]: '1', ...extra },
 				})
 
 			const current = createCollector()
@@ -109,6 +110,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			}
 			if (ifNoneMatch && (current.renderError || response.status >= 500)) {
 				return keepCached()
+			}
+			if (ifNoneMatch && current.noStore) {
+				console.info({ message: 'page refresh refused by noStore()' })
+				return keepCached({ [REFUSED_HEADER]: '1' })
 			}
 
 			const headers = new Headers(response.headers)
@@ -134,12 +139,20 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				degraded: current.degraded,
 				settling,
 				removed,
+				noStore: current.noStore,
+				cacheFor: current.cacheFor,
 			}
 			const decided = decidePageHeaders(outcome, page.policy)
 			const cacheable = 'Cloudflare-CDN-Cache-Control' in decided
 			if (!cacheable) {
 				const { tags: _, ...reasons } = outcome
-				console.warn({ message: 'page not cached', ...reasons, tags: tags.length })
+				// Nothing is wrong when the app asked for it
+				const intended =
+					current.noStore &&
+					'Cloudflare-CDN-Cache-Control' in
+						decidePageHeaders({ ...outcome, noStore: false }, page.policy)
+				const log = intended ? console.info : console.warn
+				log({ message: 'page not cached', ...reasons, tags: tags.length })
 			}
 			for (const [name, value] of Object.entries(decided)) {
 				headers.set(name, value)
@@ -169,13 +182,18 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		}
 	}
 
-	/** `undefined` when the App entrypoint did not run or broke. */
+	/** `undefined` when the page has to be rendered without the cache. */
 	async function cached(request: Request) {
 		const props = { version: env.VERSION.id, host: new URL(request.url).host }
 		try {
 			const response = await entrypoints.App({ props }).fetch(request)
 			if (neverRan(response)) {
 				console.warn({ message: 'page entrypoint did not run', status: response.status })
+				await response.body?.cancel()
+				return
+			}
+			// Here only when the cache has nothing left to serve instead
+			if (response.headers.has(REFUSED_HEADER)) {
 				await response.body?.cancel()
 				return
 			}

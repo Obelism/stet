@@ -124,6 +124,44 @@ the list carries its tag, so this renders them all again. A made-up path still
 makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 [Security](#security).
 
+### A render that is not cached
+
+`noStore()` keeps a render out of the cache. Use it when a page shows built-in
+content instead of the real one, so that it is not cached as a good page.
+
+```tsx
+import { noStore } from '@obelism/stet'
+
+export default async function Page() {
+	let content
+	try {
+		content = await getContent()
+	} catch {
+		noStore()
+		content = builtInContent
+	}
+	// Render the page
+}
+```
+
+`getContent` is a `defineData` read. It already falls back to stale data and a
+KV copy when the source fails. So this is for when there is nothing at all, or
+when your app has its own time limit.
+
+A first render is shown with `private, no-store`. On a refresh the good page
+stays in the cache, and visitors get that one, not the fallback. This lasts for
+`stale-while-revalidate` and then `stale-if-error`. After that every visitor gets
+a render of their own, until one can be cached again.
+
+`cacheFor(seconds)` caches a page at most that long, without
+`stale-while-revalidate`. It does replace the cached page, so it is for content
+that is right but short-lived. `stale-if-error` stays that of the policy. A page
+that may never outlive its time, such as a countdown, needs `staleIfError: 0`.
+
+The HTML page and its navigation payload are rendered and cached separately, so
+each decides for itself. Call both in the component. They throw inside a `load`
+and in a static layout, root or slice. Where no page is cached, as in `waku dev`, they do nothing.
+
 ## Images
 
 An answer of the image route is held in memory to be checked before it is

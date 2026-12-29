@@ -28,3 +28,13 @@ export function staticElementId(): string | undefined {
 	}
 	return id
 }
+
+/** Such an element is rendered once, so later renders would not see the call. */
+export function refuseStaticElement(caller: string) {
+	const element = staticElementId()
+	if (element && !element.startsWith('slot/page:')) {
+		throw new Error(
+			`${caller} cannot be called in the static element "${element}". Declare it with render: 'dynamic'`,
+		)
+	}
+}

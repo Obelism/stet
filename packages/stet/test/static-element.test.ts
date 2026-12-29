@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineData } from '../src/define-data.ts'
+import { cacheFor, noStore } from '../src/render-cache.ts'
 import { staticElementId } from '../src/static-element.ts'
 import { env } from './cloudflare-workers.ts'
 import { staticElement } from './waku-router-server.ts'
@@ -35,6 +36,14 @@ describe('a static element', () => {
 			await expect(get(undefined)).rejects.toThrow(`static element "${id}"`)
 		},
 	)
+
+	it('may not decide on caching, as later renders would not see it', () => {
+		staticElement.id = 'slot/layout:/'
+		expect(noStore).toThrow('noStore() cannot be called in the static element "slot/layout:/"')
+		expect(() => cacheFor(5)).toThrow('cacheFor() cannot be called in the static element')
+		staticElement.id = 'slot/page:/'
+		expect(noStore).not.toThrow()
+	})
 
 	it('may load data when it is a page', async () => {
 		staticElement.id = 'slot/page:/'
