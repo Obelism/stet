@@ -114,7 +114,6 @@
 	}
 }
 
-/* The commands, as a pill over the drawing */
 .install {
 	position: absolute;
 	right: 1rem;
@@ -147,6 +146,10 @@
 			padding-inline: 0.625rem;
 			color: rgb(68, 64, 60);
 		}
+	}
+
+	figure :is(button, pre):focus-visible {
+		outline-color: rgb(var(--focus));
 	}
 
 	figure pre {
@@ -216,7 +219,7 @@
 		display: inline-block;
 		padding-bottom: 0.14em;
 		background: radial-gradient(circle 0.053em at 0.053em 50%, rgb(var(--accent)) 90%, transparent)
-			left bottom / 0.26em 0.107em repeat-x;
+			left bottom / 0.26em 0.107em;
 		background-repeat: round no-repeat;
 		line-height: 1;
 	}
@@ -256,11 +259,25 @@
 .figured {
 	gap: 2rem;
 	padding-top: 1.5rem;
+
+	table {
+		order: -1;
+	}
 }
 
 .half {
 	gap: 1.5rem;
 	padding-top: 1.5rem;
+}
+
+.slot {
+	order: -1;
+}
+
+.half:only-child .slot > * {
+	width: 100%;
+	max-width: 40rem;
+	margin-inline: auto;
 }
 
 .pair {
@@ -591,13 +608,16 @@
 		.aside {
 			grid-row: 1;
 			max-width: 15rem;
-			margin-top: 12.75rem;
 		}
 
 		.note {
 			grid-row: 2;
 			align-self: end;
 			margin-bottom: -0.5rem;
+		}
+
+		&:has(h2 > :nth-child(3)) .aside {
+			margin-top: 12.75rem;
 		}
 	}
 }

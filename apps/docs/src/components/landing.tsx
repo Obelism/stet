@@ -125,8 +125,8 @@ function Feature({ block, mark }: { block: Of<'feature'>; mark: Mark }) {
 				{section(
 					styles.figured,
 					<>
-						<Figure />
 						{words}
+						<Figure />
 					</>,
 				)}
 				{samples.length > 0 && <div className={styles.code}>{samples}</div>}
@@ -136,10 +136,10 @@ function Feature({ block, mark }: { block: Of<'feature'>; mark: Mark }) {
 	return section(
 		styles.half,
 		<>
+			{words}
 			<div className={styles.slot}>
 				<Figure />
 			</div>
-			{words}
 		</>,
 	)
 }
@@ -202,6 +202,12 @@ export function Landing({ home, editing }: { home: Home; editing?: boolean }) {
 			case 'hero':
 				return <Hero key={block.uid} block={block} mark={mark} />
 			case 'statement':
+				if (
+					!editing &&
+					!(block.heading || block.struck || block.rest || block.text || block.note)
+				) {
+					return null
+				}
 				return <Statement key={block.uid} block={block} mark={mark} />
 			case 'feature':
 				return <Feature key={block.uid} block={block} mark={mark} />
@@ -214,7 +220,7 @@ export function Landing({ home, editing }: { home: Home; editing?: boolean }) {
 	const rows: HomeBlock[][] = []
 	for (const block of home.blocks) {
 		const last = rows.at(-1)
-		if (last && isHalf(block) && isHalf(last[0]!)) {
+		if (last?.length === 1 && isHalf(block) && isHalf(last[0]!)) {
 			last.push(block)
 		} else {
 			rows.push([block])

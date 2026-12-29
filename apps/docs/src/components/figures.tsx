@@ -4,9 +4,9 @@ import styles from './figures.module.css'
 
 const REQUESTS = 34
 
-/** The requests that render a page: on a wide screen, and on the 17 bars of a narrow one. */
+/** The requests that render a page, by position: on a wide chart, and on a narrow one of 17. */
 const KINDS = [
-	{ name: 'Static', detail: 'Built when you deploy', wide: [0, 17], narrow: [0, 17] },
+	{ name: 'Static', detail: 'Built when you deploy', wide: [], narrow: [] },
 	{ name: 'Cached', detail: 'Rendered, then kept', wide: [0, 8, 17, 26], narrow: [0, 4, 17, 22] },
 	{ name: 'Dynamic', detail: 'Rendered every time' },
 ]
@@ -16,7 +16,7 @@ function Pages() {
 		<div
 			className={styles.pages}
 			role="img"
-			aria-label="Requests before and after you deploy version 2. A static page renders once per version, a cached page now and then, a dynamic page on every request."
+			aria-label="Requests before and after you deploy version 2. A static page is built before any request, a cached page renders now and then, a dynamic page on every request."
 		>
 			<p className={styles.legend}>
 				<span>Rendered</span>
@@ -50,7 +50,10 @@ const ANSWERS = [200, 500, 500, 200]
 
 function Data() {
 	return (
-		<table className={styles.answers}>
+		<table
+			className={styles.answers}
+			aria-label="What a visitor gets for each answer of the source"
+		>
 			<thead>
 				<tr>
 					<th scope="col">Source answers</th>
@@ -106,9 +109,9 @@ function Images() {
 		<div
 			className={styles.images}
 			role="img"
-			aria-label="One picture in three widths: 1600, 1080 and 640 pixels."
+			aria-label="One picture in three widths: 1920, 1080 and 640 pixels."
 		>
-			{[1600, 1080, 640].map((width) => (
+			{[1920, 1080, 640].map((width) => (
 				<div key={width}>
 					<code>{width}w</code>
 					<svg viewBox="0 0 100 100">

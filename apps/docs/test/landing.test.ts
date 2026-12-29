@@ -79,7 +79,7 @@ describe('landing blocks', () => {
 		expect(html.replace(/<[^>]+>/g, '')).toBe('One two. The data stands.')
 		expect(html.match(/<h2/g)).toHaveLength(1)
 		expect(html).toContain('<s>two.</s>')
-		expect(render([{ _uid: '1', _type: 'statement' }])).not.toContain('<h2')
+		expect(render([{ _uid: '1', _type: 'statement' }])).toBe('')
 	})
 
 	it('renders every figure, with samples beside the data one only', () => {
@@ -88,9 +88,25 @@ describe('landing blocks', () => {
 			render([{ _uid: figure, _type: 'feature', figure, samples: [sample] }])
 		expect(feature('data')).toContain('<th scope="col">Source answers</th>')
 		expect(feature('data')).toContain('data-copy')
-		for (const figure of ['pages', 'tags', 'images']) {
+		for (const [figure, text] of [
+			['pages', 'You deploy version 2'],
+			['tags', 'Purged'],
+			['images', '1920w'],
+		] as const) {
+			expect(feature(figure)).toContain(text)
 			expect(feature(figure)).not.toContain('data-copy')
 		}
+	})
+
+	it('puts half tiles in rows of two', () => {
+		const rows = (...figures: string[]) =>
+			render(figures.map((figure, at) => ({ _uid: `${at}`, _type: 'feature', figure })))
+				.split(/class="[^"]*pair[^"]*"/)
+				.slice(1)
+				.map((row) => row.match(/<section/g)?.length)
+		expect(rows('tags')).toEqual([1])
+		expect(rows('tags', 'images', 'tags')).toEqual([2, 1])
+		expect(rows('tags', 'pages', 'images')).toEqual([2, 1])
 	})
 
 	it('shows the whole design from the fixture', async () => {

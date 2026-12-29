@@ -189,8 +189,18 @@
 	}
 
 	.legend span + span::before,
-	.bars i {
-		background: GrayText;
+	.bars i:not([data-narrow]) {
+		background: GrayText !important;
+	}
+
+	@container (min-width: 34rem) {
+		.bars i:nth-child(n) {
+			background: GrayText !important;
+		}
+
+		.bars i[data-wide]:nth-child(n) {
+			background: CanvasText !important;
+		}
 	}
 }
 
@@ -296,7 +306,6 @@
 	}
 }
 
-/* Below the tag until there is room beside it */
 .tags {
 	--quiet: 250, 249, 247;
 
@@ -477,23 +486,23 @@
 		background: rgb(var(--small));
 
 		svg {
-			left: 83.5%;
+			left: 78%;
 		}
 	}
 
 	div:nth-child(2) {
-		width: 67.3%;
-		height: 66.7%;
+		width: 56.25%;
+		height: 56.25%;
 		background: rgb(var(--medium));
 
 		svg {
-			left: 79%;
+			left: 80%;
 		}
 	}
 
 	div:nth-child(3) {
-		width: 38.2%;
-		height: 37.1%;
+		width: 33.3%;
+		height: 33.3%;
 		background: rgb(var(--large));
 
 		svg {
@@ -535,26 +544,8 @@
 			border-radius: 12px;
 		}
 
-		div:nth-child(2) {
-			width: 65.2%;
-			height: 65.2%;
-
-			svg {
-				left: 76.3%;
-			}
-		}
-
-		div:nth-child(3) {
-			width: 34.3%;
-			height: 34.1%;
-
-			svg {
-				left: 50%;
-			}
-		}
-
-		div:nth-child(1) svg {
-			left: 82.5%;
+		div:nth-child(3) svg {
+			left: 50%;
 		}
 
 		code {
