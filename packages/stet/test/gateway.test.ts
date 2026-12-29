@@ -1,13 +1,14 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { withResponseHeaders } from '../src/gateway.ts'
 import { files } from './virtual-pages.ts'
 import { createWorker, type GatewayResult } from '../src/worker.ts'
 import { env, exports } from './cloudflare-workers.ts'
 
 // As deployed, where there is a cache. Vitest counts as dev
+const runtime = vi.hoisted(() => ({ uncached: false }))
 vi.mock('../src/env.ts', async (original) => ({
 	...(await original<typeof import('../src/env.ts')>()),
-	isUncachedRuntime: () => false,
+	isUncachedRuntime: () => runtime.uncached,
 }))
 
 files.push('./pages/a.tsx', './pages/b.tsx')
@@ -176,5 +177,138 @@ describe('onRequest', () => {
 		const headers = new Headers(before ? { 'Cache-Control': before } : {})
 		const response = withResponseHeaders(new Response('', { headers }), cookie())
 		expect(response.headers.get('Cache-Control')).toBe(after)
+	})
+})
+
+const rendered: Request[] = []
+const drafting = createWorker({
+	waku: {
+		fetch: async (request: Request) => {
+			rendered.push(request)
+			return new Response('live')
+		},
+	},
+	pages,
+	bypass: (request) => request.headers.has('Cookie'),
+})
+const visit = (path: string, init: RequestInit = {}) =>
+	drafting.handler.fetch(
+		new Request(`https://h${path}`, { ...init, headers: { Cookie: 'draft=1', ...init.headers } }),
+		{},
+		{} as ExecutionContext,
+	)
+
+describe('under `bypass`', () => {
+	const FILES: Record<string, string> = {
+		'/assets/app.js': 'text/javascript',
+		'/about': 'text/html; charset=utf-8',
+		'/RSC/R/about.txt': 'text/plain',
+	}
+	beforeAll(() => {
+		env.ASSETS = {
+			fetch: async (request: Request) => {
+				const type = FILES[new URL(request.url).pathname]
+				if (request.headers.has('If-None-Match')) {
+					return new Response(null, { status: 304 })
+				}
+				return type
+					? new Response('file', { headers: { 'Content-Type': type } })
+					: new Response(null, { status: 404 })
+			},
+		}
+	})
+	beforeEach(() => {
+		rendered.length = 0
+	})
+
+	it('serves a file that is not a page', async () => {
+		expect(await (await visit('/assets/app.js')).text()).toBe('file')
+		expect(rendered).toHaveLength(0)
+	})
+
+	it.each(['/about', '/RSC/R/about.txt', '/a', '/assets/none.js'])(
+		'renders %s live',
+		async (path) => {
+			const conditional = await visit(path, { headers: { 'If-None-Match': '"old"' } })
+			expect(await conditional.text()).toBe('live')
+			expect(rendered[0]!.headers.get('Cookie')).toBe('draft=1')
+		},
+	)
+})
+
+describe('under `waku dev`, without a cache', () => {
+	beforeAll(() => {
+		runtime.uncached = true
+	})
+	afterAll(() => {
+		runtime.uncached = false
+	})
+	beforeEach(() => {
+		rendered.length = 0
+	})
+
+	const plain = (path: string, init?: RequestInit) =>
+		drafting.handler.fetch(new Request(`https://h${path}`, init), {}, {} as ExecutionContext)
+
+	it('gives a cached page only what it gets when deployed', async () => {
+		await plain('/a?utm=1', { headers: { 'User-Agent': 'x' } })
+		expect(rendered[0]!.url).toBe('https://h/a')
+		expect([...rendered[0]!.headers]).toEqual([['accept', 'text/html']])
+	})
+
+	it.each(['/a?x=1', '/b?utm=1'])('leaves %s as it is', async (path) => {
+		await plain(path)
+		expect(rendered[0]!.url).toBe(`https://h${path}`)
+	})
+
+	it('leaves a draft as it is', async () => {
+		await visit('/a?utm=1')
+		expect(rendered[0]!.url).toBe('https://h/a?utm=1')
+		expect(rendered[0]!.headers.get('Cookie')).toBe('draft=1')
+	})
+})
+
+describe('`purgeBudget`', () => {
+	const create = (capacity: number) => () =>
+		createWorker({
+			waku: { fetch: async () => new Response() },
+			purgeBudget: { capacity, refillPerMinute: 4 },
+		})
+
+	it('needs room for one flush', () => {
+		expect(create(1)).toThrow('`purgeBudget.capacity` has to be at least 2')
+		expect(create(Number.NaN)).toThrow('at least 2')
+		expect(create(2)).not.toThrow()
+	})
+})
+
+describe('during the build', () => {
+	// A root catch-all matches the build's own request too
+	files.push('./pages/[...rest].tsx')
+	const seen: Request[] = []
+	const catchAll = createWorker({
+		waku: {
+			fetch: async (request: Request) => {
+				seen.push(request)
+				return new Response()
+			},
+		},
+		pages: { '/[...rest]': { maxAge: 10, swr: 20 } },
+	})
+	beforeAll(() => {
+		runtime.uncached = true
+		env.WAKU_INTERNAL_BUILD_TOKEN = 'secret'
+	})
+	afterAll(() => {
+		runtime.uncached = false
+		delete env.WAKU_INTERNAL_BUILD_TOKEN
+	})
+
+	it('hands Waku its request as it came', async () => {
+		const request = new Request('http://h/__waku_internal_build_static_files', {
+			headers: { 'x-waku-internal-build-token': 'secret' },
+		})
+		await catchAll.handler.fetch(request, {}, {} as ExecutionContext)
+		expect(seen[0]).toBe(request)
 	})
 })

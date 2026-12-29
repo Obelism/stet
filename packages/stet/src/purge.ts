@@ -1,7 +1,7 @@
 import { cache, WorkerEntrypoint } from 'cloudflare:workers'
 import { entrypoints, env, isUncachedRuntime } from './env.ts'
 import type { PurgeTarget } from './revalidation.ts'
-import { chunkTags } from './tags.ts'
+import { chunkTags, encodeTag } from './tags.ts'
 
 /** Acts on the cache of the entrypoint it is called from. */
 export async function purgeOwnCache(mode: 'purge' | 'invalidate', target: PurgeTarget) {
@@ -43,7 +43,8 @@ export const appCache = () =>
  * budget. Throws after purging when the removal could not be recorded, as a
  * fallback copy could then still be served: call it again.
  */
-export async function hardPurge(tags: string[]) {
+export async function hardPurge(given: string[]) {
+	const tags = given.map(encodeTag)
 	let unrecorded: unknown
 	// First, so that a failing source finds it once the cache is empty
 	if (!isUncachedRuntime()) {

@@ -13,6 +13,7 @@ import {
 	type Store,
 } from './revalidation.ts'
 import {
+	CALLS_PER_FLUSH,
 	DEFAULT_PURGE_BUDGET,
 	nextAlarm,
 	refill,
@@ -24,6 +25,11 @@ let budget = DEFAULT_PURGE_BUDGET
 
 /** Lower it when other Workers in the account purge too. */
 export const setPurgeBudget = (value: PurgeBudget) => {
+	if (!(value.capacity >= CALLS_PER_FLUSH)) {
+		throw new Error(
+			'`purgeBudget.capacity` has to be at least 2: one flush takes 2 calls, so pages would never be purged',
+		)
+	}
 	budget = value
 }
 

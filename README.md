@@ -346,8 +346,10 @@ before it had a newer version of something in it.
 - Purge and invalidate calls are limited per account to 5 a minute with a burst
   of 25, 100 tags each. A full budget covers 10 flushes of 100 tags; after that
   revalidation is as slow as the refill.
-- A response carries at most 1000 tags, 16 KB of them together; tags are
-  printable ASCII without spaces or commas, and match case-insensitively.
+- A response carries at most 1000 tags, 16 KB of them together, counted as
+  encoded. Tags match case-insensitively. What a `Cache-Tag` can not hold
+  (spaces, commas, anything but printable ASCII) is percent-encoded, so `é` and
+  `É` are different tags.
 - While a deploy rolls out (about 20 seconds here), and during gradual
   deployments, gateway and `App` can be on different versions. A page rendered by another
   version than the one asked for is then not stored.

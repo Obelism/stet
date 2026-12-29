@@ -1,6 +1,6 @@
 import { enqueueRevalidation } from './revalidator.ts'
 import { verifySignature } from './signature.ts'
-import { isValidTag } from './tags.ts'
+import { encodeTag, isValidTag } from './tags.ts'
 
 const MAX_BODY_BYTES = 1024 * 1024
 
@@ -38,7 +38,9 @@ export function createWebhook(options: {
 		}
 		let tags: string[]
 		try {
-			tags = options.tags(JSON.parse(new TextDecoder().decode(body)), request.headers)
+			tags = options
+				.tags(JSON.parse(new TextDecoder().decode(body)), request.headers)
+				.map(encodeTag)
 		} catch {
 			return new Response('Invalid payload', { status: 400 })
 		}
