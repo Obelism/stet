@@ -192,10 +192,8 @@ export async function fetchImage(
 	format: ImageFormat,
 	{ maxBytes = 4_000_000, timeout = 8000 }: ImageOptions,
 ) {
-	const loaded = source.load({ url: new URL(url), width, quality, format })
-	const target = typeof loaded === 'string' ? { url: loaded } : loaded
 	// The browser can still try the source itself. The URL has passed the allowlist
-	const fallback = source.publicUrl ? target.url : url.href
+	let fallback = url.href
 	const sendToSource = (reason: string) => {
 		console.warn({ message: 'image not served', reason, url: url.href })
 		return refuse(302, 0, { Location: fallback })
@@ -204,6 +202,11 @@ export async function fetchImage(
 	let response: Response
 	let body: Uint8Array<ArrayBuffer> | undefined
 	try {
+		const loaded = source.load({ url: new URL(url), width, quality, format })
+		const target = typeof loaded === 'string' ? { url: loaded } : loaded
+		if (source.publicUrl) {
+			fallback = target.url
+		}
 		const headers = new Headers(target.init?.headers)
 		if (!headers.has('Accept')) {
 			headers.set('Accept', ACCEPT[format])
