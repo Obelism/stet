@@ -75,3 +75,35 @@ describe('createWebhook tags', () => {
 		expect((await other(signed('{}'))).status).toBe(401)
 	})
 })
+
+describe('createWebhook refusals', () => {
+	const refused = async (body: string, tags: () => string[]) => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const hook = createWebhook({ secret: () => 'secret', header: 'X-Signature', tags })
+		const { status } = await hook(signed(body))
+		const calls = logged.mock.calls
+		logged.mockRestore()
+		return { status, calls }
+	}
+	const logs = (error: string) => ({
+		status: 400,
+		calls: [[{ message: 'webhook payload refused', error }]],
+	})
+
+	it('logs what `tags` throws', async () => {
+		const tags = () => {
+			throw new TypeError('bug in the app')
+		}
+		expect(await refused('{}', tags)).toEqual(logs('TypeError: bug in the app'))
+	})
+
+	it('logs that a payload is not JSON, without quoting it', async () => {
+		expect(await refused('private', () => ['a'])).toEqual(logs('not JSON'))
+	})
+
+	it('logs that a tag can not be used', async () => {
+		expect(await refused('{}', () => [''])).toEqual(
+			logs('a tag is empty, too long or not a string'),
+		)
+	})
+})
