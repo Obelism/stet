@@ -21,6 +21,20 @@ async function readBody(request: Request) {
 	return new Blob(chunks).arrayBuffer()
 }
 
+/** Without the message, which may quote the payload. */
+function placeOf(error: unknown) {
+	if (!(error instanceof Error)) {
+		return `a thrown ${typeof error}`
+	}
+	return [error.name, ...(error.stack?.match(/^\s+at .*$/gm) ?? [])].join('\n')
+}
+
+/** Only for a signed request, so a stranger can't fill the log. */
+function refusePayload(error: string) {
+	console.error({ message: 'webhook payload refused', error })
+	return new Response('Invalid payload', { status: 400 })
+}
+
 export function createWebhook(options: {
 	secret: () => string
 	/** Only says what changed: the payload is never stored. */
@@ -36,16 +50,21 @@ export function createWebhook(options: {
 		if (!(await verifySignature(options.secret(), body, request.headers.get(options.header)))) {
 			return new Response('Invalid signature', { status: 401 })
 		}
+		let payload: unknown
+		try {
+			payload = JSON.parse(new TextDecoder().decode(body))
+		} catch {
+			// The error itself quotes the payload
+			return refusePayload('not JSON')
+		}
 		let tags: string[]
 		try {
-			tags = options
-				.tags(JSON.parse(new TextDecoder().decode(body)), request.headers)
-				.map(encodeTag)
-		} catch {
-			return new Response('Invalid payload', { status: 400 })
+			tags = options.tags(payload, request.headers).map(encodeTag)
+		} catch (error) {
+			return refusePayload(placeOf(error))
 		}
 		if (!tags.every(isValidTag)) {
-			return new Response('Invalid payload', { status: 400 })
+			return refusePayload('a tag is empty, too long or not a string')
 		}
 		if (tags.length) {
 			await enqueueRevalidation(tags)
