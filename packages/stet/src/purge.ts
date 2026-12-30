@@ -46,23 +46,29 @@ export const appCache = () =>
 
 /**
  * Removes at once, so nothing stale is left to fall back on. Skips the purge
- * budget. Throws after purging when the removal could not be recorded, as a
- * fallback copy could then still be served: call it again.
+ * budget. When recording the removal or a purge fails, the rest still happens and
+ * it throws: call it again, as what was removed could still be served.
  */
 export async function hardPurge(given: string[]) {
 	const tags = given.map(encodeTag)
-	let unrecorded: unknown
-	// First, so that a failing source finds it once the cache is empty
-	if (!isUncachedRuntime()) {
+	const errors: unknown[] = []
+	const attempt = async (step: () => Promise<unknown>) => {
 		try {
-			await env.REVALIDATOR.getByName('revalidator').mark(tags)
+			await step()
 		} catch (error) {
-			unrecorded = error
+			errors.push(error)
 		}
 	}
-	await dataCache().purge(tags)
-	await appCache().purge(tags)
-	if (unrecorded) {
-		throw unrecorded
+	// First, so that a failing source finds it once the cache is empty
+	if (!isUncachedRuntime()) {
+		await attempt(() => env.REVALIDATOR.getByName('revalidator').mark(tags))
+	}
+	await attempt(() => dataCache().purge(tags))
+	await attempt(() => appCache().purge(tags))
+	if (errors.length > 1) {
+		throw new AggregateError(errors, errors.map(String).join('; '))
+	}
+	if (errors.length) {
+		throw errors[0]
 	}
 }

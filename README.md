@@ -529,9 +529,9 @@ that the oldest 5,000 or more become one time, and no copy from before it is
 used **for any key**, removed or not. A single `hardPurge` of more than 50,000
 tags so ends every fallback until the data is loaded again.
 
-It costs one `Revalidator` call and a purge of each entrypoint. When the call
-fails, the purges still happen and `hardPurge` throws: call it again, or the copy
-can come back.
+It costs one `Revalidator` call and a purge of each entrypoint. When one of these
+fails, the others still happen and `hardPurge` throws: call it again, or what was
+removed can come back.
 
 **After a rollout or a rollback during which you used it, run `hardPurge`
 again.** A `Revalidator` of a version without removal records drops them, and
