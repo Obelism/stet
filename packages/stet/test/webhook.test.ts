@@ -90,11 +90,20 @@ describe('createWebhook refusals', () => {
 		calls: [[{ message: 'webhook payload refused', error }]],
 	})
 
-	it('logs what `tags` throws', async () => {
+	it('logs where `tags` throws, without a message that quotes the payload', async () => {
+		const { status, calls } = await refused('{}', () => JSON.parse('private') as string[])
+		expect(status).toBe(400)
+		const [{ error }] = calls[0] as [{ error: string }]
+		expect(error).toMatch(/^SyntaxError\n\s+at /)
+		expect(error).toContain('webhook.test.ts')
+		expect(error).not.toContain('private')
+	})
+
+	it('logs only the type of what is thrown and is no error', async () => {
 		const tags = () => {
-			throw new TypeError('bug in the app')
+			throw 'private'
 		}
-		expect(await refused('{}', tags)).toEqual(logs('TypeError: bug in the app'))
+		expect(await refused('{}', tags)).toEqual(logs('a thrown string'))
 	})
 
 	it('logs that a payload is not JSON, without quoting it', async () => {
