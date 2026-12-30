@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { exportedClasses, stetOptions, workerFile, workerProblem } from './app-facts.ts'
 import { appPlugin, WORKER_MAIN } from './app-plugin.ts'
 import { boundClasses, fillConfig, type WranglerConfig } from './fill-config.ts'
+import { wakuSrcDir, type ScannedConfig } from './page-plugin.ts'
 import { sourcePath } from './paths.ts'
 
 type Plugins = NonNullable<ReturnType<typeof cloudflare>>
@@ -18,6 +19,8 @@ type Output = {
 	code?: string
 	viteMetadata?: { importedAssets: Set<string> }
 }
+
+type WakuPlugin = { name?: string; config: (config: object) => Promise<ScannedConfig> }
 
 let noted = false
 
@@ -44,8 +47,20 @@ export function cloudflarePlugins({
 	remoteBindings?: boolean | undefined
 }) {
 	let main = worker
+	let srcDir = ''
 	return [
 		appPlugin(() => main),
+		// Before the Cloudflare plugin, which asks for the config below in this same
+		// hook. That is also before Waku's own plugin, so it is asked directly
+		{
+			name: 'stet:src-dir',
+			async config(config: { plugins?: unknown }) {
+				const waku = ([config.plugins].flat(Infinity) as (WakuPlugin | undefined)[]).find(
+					(plugin) => plugin?.name === 'waku:vite-plugins:environments',
+				)
+				srcDir = wakuSrcDir((await waku?.config(config)) ?? {})
+			},
+		},
 		...(cloudflare({
 			viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
 			inspectorPort: false,
@@ -58,7 +73,7 @@ export function cloudflarePlugins({
 			config: (config) => {
 				main ??= config.main
 				const root = process.cwd()
-				const source = join(root, 'src')
+				const source = join(root, srcDir)
 				const file = workerFile(root, source, main)
 				const { errors } = fillConfig(config as WranglerConfig, {
 					isStatic,

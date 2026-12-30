@@ -77,7 +77,11 @@ export function annotate(value: unknown, added: Set<string>) {
 }
 
 export async function report(root: string, userConfig: object, env: string | undefined) {
-	const plugins = [(userConfig as { vite?: { plugins?: unknown[] } }).vite?.plugins ?? []].flat(3)
+	const { srcDir = 'src', vite } = userConfig as {
+		srcDir?: string
+		vite?: { plugins?: unknown[] }
+	}
+	const plugins = [vite?.plugins ?? []].flat(3)
 	const stet = plugins.find(
 		(plugin): plugin is { name: string; api: StetConfig } =>
 			isRecord(plugin) && plugin.name === CONFIG_PLUGIN,
@@ -97,7 +101,7 @@ export async function report(root: string, userConfig: object, env: string | und
 	const config = wrangler.unstable_readConfig({ config: path, ...(env ? { env } : {}) })
 	const { rawConfig } = wrangler.experimental_readRawConfig({ config: path })
 	const main = stet.worker ?? (rawConfig.main as string | undefined)
-	const source = join(root, 'src')
+	const source = join(root, srcDir)
 	const file = workerFile(root, source, main)
 	const { added, errors } = fillConfig(config, {
 		isStatic: stet.isStatic,

@@ -32,11 +32,17 @@ export async function scanPages(root: string, srcDir: string, isStatic = false) 
 	return { module, warnings }
 }
 
+/** The part of Vite's config, resolved or not, that names Waku's `srcDir`. */
+export type ScannedConfig = {
+	environments?: Record<
+		string,
+		{ optimizeDeps?: { entries?: string | string[] | undefined } | undefined }
+	>
+}
+
 /** Waku's `srcDir` is not passed on, but is part of what it asks Vite to scan. */
-export function wakuSrcDir(config: {
-	environments: { client?: { optimizeDeps: { entries?: string | string[] | undefined } } }
-}) {
-	const entries = [config.environments.client?.optimizeDeps.entries ?? []].flat()
+export function wakuSrcDir(config: ScannedConfig) {
+	const entries = [config.environments?.client?.optimizeDeps?.entries ?? []].flat()
 	const pages = entries.find((entry) => entry.endsWith(PAGES))
 	if (!pages) {
 		throw new Error('[stet] Waku did not say where its pages are. Is this its version 1.0.0-rc.8?')
