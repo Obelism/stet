@@ -321,6 +321,21 @@ describe('the route', () => {
 		expect(response.headers.get('cache-control')).toBe('private, no-store')
 	})
 
+	it('sends the browser to the checked URL when `load` throws', async () => {
+		const load = vi.spyOn(example, 'load').mockImplementation(() => {
+			throw new Error('bug in load')
+		})
+		const response = await call()
+		load.mockRestore()
+		expect(response.status).toBe(302)
+		expect(response.headers.get('location')).toBe(source)
+		expect(response.headers.get('cache-control')).toBe('private, no-store')
+		expect(fetched).not.toHaveBeenCalled()
+		expect(console.warn).toHaveBeenCalledWith(
+			expect.objectContaining({ reason: 'Error: bug in load' }),
+		)
+	})
+
 	it('gives up on a slow source', async () => {
 		fetched.mockImplementation(
 			(_, { signal }) =>
