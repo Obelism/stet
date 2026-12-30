@@ -284,6 +284,20 @@ describe('what a removal leaves', () => {
 		expect(purged).toHaveBeenCalledTimes(2)
 	})
 
+	it('purges the pages, and throws, when the purge of the data is refused', async () => {
+		const purged = vi.fn(async () => {})
+		exports.Data = () => ({ purge: () => Promise.reject(new Error('data refused')) })
+		exports.App = () => ({ purge: purged })
+		await expect(hardPurge(['item:tee'])).rejects.toThrow('data refused')
+		expect(purged).toHaveBeenCalledWith(['item:tee'])
+	})
+
+	it('names everything that failed', async () => {
+		exports.Data = () => ({ purge: () => Promise.reject(new Error('data refused')) })
+		exports.App = () => ({ purge: () => Promise.reject(new Error('pages refused')) })
+		await expect(hardPurge(['item:tee'])).rejects.toThrow(/data refused.*pages refused/)
+	})
+
 	it('records the removal before anything is purged', async () => {
 		const recorded: unknown[] = []
 		const purged = async () => {
