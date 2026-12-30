@@ -7,7 +7,9 @@ import { report } from '../src/report.ts'
 import { stet } from '../src/vite.ts'
 
 type Options = { config: (config: WranglerConfig) => void }
-const cloudflare = vi.hoisted(() => vi.fn<(options: Options) => never[]>(() => []))
+const cloudflare = vi.hoisted(() =>
+	vi.fn<(options: Options) => object[]>(() => [{ name: 'cloudflare' }]),
+)
 vi.mock('@cloudflare/vite-plugin', () => ({ cloudflare }))
 
 // Not exported by Waku: a new version that changes it has to fail here
@@ -36,6 +38,8 @@ it('finds the images of a static app in a `srcDir` of its own when it builds', a
 	const waku = environmentsPlugin({ srcDir: 'app', distDir: 'dist', basePath: '/', rscBase: 'RSC' })
 	// Waku nests the plugins of the app, and puts its own after them
 	await plugins.find(({ name }) => name === 'stet:src-dir')!.config!({ plugins: [[plugins, waku]] })
+	const names = plugins.map(({ name }) => name)
+	expect(names.indexOf('stet:src-dir')).toBeLessThan(names.indexOf('cloudflare'))
 	const config: WranglerConfig = {}
 	cloudflare.mock.calls[0]![0].config(config)
 	expect(config.exports).toHaveProperty('Images')
