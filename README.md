@@ -17,7 +17,7 @@ npm create @obelism/stet@latest my-app
 | `packages/create-stet` | `npm create @obelism/stet`, and its template |
 | `apps/docs`            | The landing page and docs, `stet-docs`       |
 | `apps/example`         | Waku app, Worker `stet-example`              |
-| `apps/shop`            | A Shopify storefront, `stet-shop`            |
+| `apps/shop`            | Shopify shop, Worker `waku-cf-poc-shop`      |
 | `apps/source`          | Fake shop with a rate limit, `stet-source`   |
 | `e2e`                  | Tests against the deployed Workers           |
 | `probe`                | Platform measurements the design rests on    |
