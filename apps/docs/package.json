@@ -16,7 +16,7 @@
 	"dependencies": {
 		"@obelism/content": "^0.35.2",
 		"@obelism/content-react": "^0.5.1",
-		"@obelism/stet": "0.2.1",
+		"@obelism/stet": "0.3.0",
 		"react": "~19.3.1",
 		"react-dom": "~19.3.1",
 		"react-server-dom-webpack": "~19.3.1",
