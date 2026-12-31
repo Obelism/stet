@@ -5,6 +5,8 @@ const NOT_FOUND_MAX_AGE = 60
 const DEGRADED_MAX_AGE = 15
 // Enough for a burst to collapse into one render
 const SETTLING_MAX_AGE = 1
+// With the 10 seconds of its data, what it shows is at most 15 seconds behind
+const UNKNOWN_MAX_AGE = 5
 const STALE_IF_ERROR = 86_400
 
 export type RenderOutcome = {
@@ -18,6 +20,8 @@ export type RenderOutcome = {
 	degraded: boolean
 	/** Its data changed recently, and is itself cached briefly. */
 	settling?: boolean
+	/** The revalidator could not say whether it may be old. */
+	unknown?: boolean
 	/** Something it shows was removed lately. */
 	removed?: boolean
 	noStore?: boolean
@@ -50,8 +54,13 @@ export function decidePageHeaders(
 		staleIfError = 0
 	}
 	// A degraded render may call the source again, so it stays longer
-	if (outcome.degraded || outcome.settling) {
-		maxAge = Math.min(maxAge, outcome.degraded ? DEGRADED_MAX_AGE : SETTLING_MAX_AGE)
+	const brief = outcome.degraded
+		? DEGRADED_MAX_AGE
+		: outcome.settling
+			? SETTLING_MAX_AGE
+			: outcome.unknown && UNKNOWN_MAX_AGE
+	if (brief) {
+		maxAge = Math.min(maxAge, brief)
 		swr = 0
 	}
 	if (outcome.cacheFor !== undefined) {

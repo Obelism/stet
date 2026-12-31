@@ -4,6 +4,7 @@ import {
 	DATA_REMOVED_HEADER,
 	DATA_STATE_HEADER,
 	DATA_TAGS_HEADER,
+	DATA_UNKNOWN_HEADER,
 	entrypoints,
 	env,
 	isDev,
@@ -158,6 +159,7 @@ async function readData(definition: DataDefinition, args: string) {
 			tags,
 			degraded: true,
 			settling: false,
+			unknown: false,
 			removed: false,
 		}
 	}
@@ -182,13 +184,15 @@ async function readData(definition: DataDefinition, args: string) {
 		const reason = response.status === 500 ? `: ${await response.text()}` : ''
 		throw new DataUnavailableError(`Data "${name}" is unavailable${reason}`)
 	}
+	const unknown = response.headers.has(DATA_UNKNOWN_HEADER)
 	return {
 		// The name, its state, what it said and whether the cache had it
 		read: `${name} ${state} ${response.headers.get('ETag')?.match(/[0-9a-f]{8}/)?.[0]} ${response.headers.get('Cf-Cache-Status')}`,
 		result: deserialize(await response.text()),
 		tags: response.headers.get(DATA_TAGS_HEADER)?.split(',') ?? [],
 		degraded: response.headers.get('Cf-Cache-Status') === 'STALE' || state === 'fallback',
-		settling: state === 'settling',
+		settling: state === 'settling' && !unknown,
+		unknown,
 		removed: response.headers.has(DATA_REMOVED_HEADER),
 	}
 }
@@ -196,10 +200,14 @@ async function readData(definition: DataDefinition, args: string) {
 async function fetchData(definition: DataDefinition, args: string) {
 	const current = collector.getStore()
 	try {
-		const { read, result, tags, degraded, settling, removed } = await readData(definition, args)
+		const { read, result, tags, degraded, settling, unknown, removed } = await readData(
+			definition,
+			args,
+		)
 		if (current) {
 			current.degraded ||= degraded
 			current.settling ||= !!settling
+			current.unknown ||= unknown
 			current.removed ||= !!removed
 			current.reads.push(read)
 			for (const tag of tags) {

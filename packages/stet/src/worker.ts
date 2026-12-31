@@ -130,7 +130,10 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Asked after the render, so a change during it is seen
 			// Also asked for a degraded render, which may be built from what was just removed
 			const asked = current.settling ? undefined : (await settlingOf(tags)).window
-			const settling = current.settling || (!current.degraded && suspectPage(asked, startedAt))
+			const unknown = current.unknown || !!asked?.unavailable
+			const settling =
+				current.settling ||
+				(!current.degraded && !asked?.unavailable && suspectPage(asked, startedAt))
 			const removed = current.removed || !!asked?.resetAt
 			const outcome = {
 				status: isPayload && intent !== 'none' ? intent : response.status,
@@ -141,6 +144,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				tags,
 				degraded: current.degraded,
 				settling,
+				unknown,
 				removed,
 				noStore: current.noStore,
 				cacheFor: current.cacheFor,
@@ -167,7 +171,11 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				headers.delete('Vary')
 			}
 			// Cached with the page, so an old one says what it was built from
-			if (options.debugDataReads && (settling || current.degraded) && current.reads.length) {
+			if (
+				options.debugDataReads &&
+				(settling || unknown || current.degraded) &&
+				current.reads.length
+			) {
 				headers.set('X-Data-Reads', current.reads.join(', '))
 			}
 			if (cacheable) {

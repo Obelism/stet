@@ -41,6 +41,17 @@ describe('decidePageHeaders', () => {
 			],
 		).toBe('public, max-age=300, stale-while-revalidate=600, stale-if-error=0')
 	})
+	it('keeps what the revalidator can not tell about for 5 seconds, or less', () => {
+		expect(edge({ unknown: true })).toBe('public, max-age=5, stale-if-error=86400')
+		expect(edge({ unknown: true, cacheFor: 3 })).toBe('public, max-age=3, stale-if-error=86400')
+		expect(edge({ unknown: true, settling: true })).toBe('public, max-age=1, stale-if-error=86400')
+		expect(
+			decidePageHeaders({ ...good, unknown: true }, { maxAge: 2, swr: 60 })[
+				'Cloudflare-CDN-Cache-Control'
+			],
+		).toBe('public, max-age=2, stale-if-error=86400')
+	})
+
 	it('gives degraded data a short life without stale-while-revalidate', () => {
 		expect(edge({ degraded: true })).toBe('public, max-age=15, stale-if-error=86400')
 	})
