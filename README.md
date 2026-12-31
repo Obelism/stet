@@ -510,10 +510,10 @@ itself, uncached and under the same rate limit.
   `static-element.ts` reads.
 - Render errors, and `notFound` or a redirect during client navigations, are
   only visible through Waku internals: a log line, and what the router passes to
-  the render, which Stet's own adapter reads. It takes the place of
-  `waku/adapters/cloudflare`, so a payload that a middleware answers by itself
-  is not cached. Waku is pinned and tests cover both. Check them on every
-  upgrade.
+  the render, which Stet reads with its own adapter in place of
+  `waku/adapters/cloudflare`. A payload that a middleware answers without a
+  render is therefore not cached. Waku is pinned and tests cover both. Check them
+  on every upgrade.
 - A cached page does not get unlisted search params on the server, unless the
   request skips the cache. The browser keeps them. A client component that renders them hydrates differently.
 

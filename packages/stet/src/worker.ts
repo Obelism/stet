@@ -124,7 +124,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			headers.delete('ETag')
 			headers.set(RAN_HEADER, '1')
 			// A 200 that the adapter saw nothing of may hide a `notFound`
-			const { intent = response.status === 200 ? 'unresolved' : 'none' } = current
+			const intent = current.intent ?? (response.status === 200 ? 'unresolved' : 'none')
 			const isPayload = new URL(request.url).pathname.startsWith('/RSC/')
 			const tags = [...current.tags]
 			// Asked after the render, so a change during it is seen

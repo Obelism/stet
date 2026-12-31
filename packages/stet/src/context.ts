@@ -12,7 +12,7 @@ export type Collector = {
 	cacheFor?: number
 	/** What each data read of the render answered. */
 	reads: string[]
-	/** Status of a `notFound` or redirect in a payload, `none` while there is none. */
+	/** Status of a `notFound` or redirect. `none`: there was none. Unset: no render was seen. */
 	intent?: number | 'unresolved' | 'none'
 }
 

@@ -1,5 +1,5 @@
-// Waku's Cloudflare adapter, told apart from it only in that it notes the
-// `notFound` or redirect of a render, which Waku answers with a 200.
+// Waku's Cloudflare adapter, plus a note of each render's `notFound` or redirect,
+// which Waku answers with a 200 on a client navigation.
 import cloudflare from 'virtual:stet/waku-adapter'
 import { collector, type Collector } from './context.ts'
 
@@ -13,7 +13,7 @@ function observe(current: Collector, elements: Record<string, unknown>) {
 		return
 	}
 	current.intent ??= 'none'
-	// Stays pending without one, so never awaited. Otherwise it answers at once
+	// Never settles without a `notFound` or redirect, so don't await it
 	void intent.then((value) => {
 		try {
 			const { status } = JSON.parse(value as string) as { status?: unknown }

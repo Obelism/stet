@@ -6,7 +6,7 @@ import { collector, createCollector } from '../src/context.ts'
 type Elements = Record<string, unknown>
 
 /** As Waku's: a thenable that answers at once, or never. */
-function weak() {
+function fakeIntent() {
 	let listener: ((value: string) => void) | undefined
 	return {
 		promise: { then: (next: (value: string) => void) => void (listener = next) },
@@ -27,7 +27,7 @@ function wrapped(handleRequest: (renderRsc: (elements: Elements) => unknown) => 
 /** What the collector holds after a render, resolving `value` during it. */
 async function intentOf(value?: string, elements?: Elements) {
 	const current = createCollector()
-	const intent = weak()
+	const intent = fakeIntent()
 	await collector.run(
 		current,
 		wrapped((renderRsc) => {
@@ -65,7 +65,7 @@ describe('the adapter', () => {
 
 	it('notes it the moment it is resolved', async () => {
 		const current = createCollector()
-		const intent = weak()
+		const intent = fakeIntent()
 		collector.run(
 			current,
 			wrapped((renderRsc) => renderRsc({ INTENT: intent.promise })),
@@ -77,7 +77,7 @@ describe('the adapter', () => {
 	it('keeps concurrent renders apart', async () => {
 		const render = async (status?: number) => {
 			const current = createCollector()
-			const intent = weak()
+			const intent = fakeIntent()
 			await collector.run(
 				current,
 				wrapped(async (renderRsc) => {
@@ -95,7 +95,7 @@ describe('the adapter', () => {
 	})
 
 	it('hands everything on as it is, also without a collector', () => {
-		const elements = { INTENT: weak().promise }
+		const elements = { INTENT: fakeIntent().promise }
 		const options = { etags: {} }
 		const render = wrapped((renderRsc) =>
 			(renderRsc as (elements: Elements, options: object) => unknown)(elements, options),
