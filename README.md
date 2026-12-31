@@ -67,8 +67,10 @@ cache. **A `304` only updates `Cache-Control`** (see
 is sent whole. The `ETag` of data likewise differs per state.
 
 A visitor gets the page's `ETag` as a weak one, as Cloudflare removes a strong one
-of HTML. A browser that still has the page is answered `304`. A cached navigation
-payload is sent as `text/x-component`, so that Cloudflare compresses it.
+of HTML. A browser that still has the page is answered `304`. That updates the
+headers it has, but can't take one away: a header you stop sending stays until the
+page changes. A cached navigation payload is sent as `text/x-component`, so that
+Cloudflare compresses it.
 
 ### Catch-all pages
 

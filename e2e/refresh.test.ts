@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { calls, freshKey, get, healthy, rolledOut, rsc, sleep, source, until } from './helpers.ts'
+import {
+	calls,
+	evictData,
+	freshKey,
+	get,
+	healthy,
+	rolledOut,
+	rsc,
+	sleep,
+	source,
+	until,
+} from './helpers.ts'
 
 // /flaky/[id] is fresh for 5 seconds and stale-while-revalidate for 20
 const PAST_MAX_AGE_MS = 7000
@@ -67,5 +78,19 @@ test('an unchanged page is revalidated with a 304', async () => {
 		assert.equal(page.cache, 'REVALIDATED', path)
 		assert.match(page.body, /Price: 10/)
 		assert.equal((await get(path)).cache, 'HIT')
+	}
+})
+
+test('a browser that still has a page the cache lost gets a 304, and fills the cache', async () => {
+	const key = freshKey('lost')
+	for (const path of [`/flaky/${key}`, rsc(`/flaky/${key}`)]) {
+		const etag = (await get(path)).headers.get('etag')
+		assert.ok(etag, path)
+		await evictData([`flaky:${key}`])
+		await sleep(3000)
+		const page = await get(path, { 'if-none-match': etag })
+		assert.equal(page.cache, 'MISS', path)
+		assert.equal(page.status, 304, path)
+		assert.equal((await get(path)).cache, 'HIT', path)
 	}
 })
