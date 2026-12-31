@@ -151,7 +151,11 @@ if (!target) {
 	throw new Error('Say which Waku: `latest`, `main` or a version')
 }
 const notChecked = (error: unknown) => {
-	report([`## Waku `, '', `Not checked: ${error instanceof Error ? error.message : String(error)}`])
+	report([
+		`## Waku ${target}`,
+		'',
+		`Not checked: ${error instanceof Error ? error.message : String(error)}`,
+	])
 	process.exit(1)
 }
 const waku = await resolve(target).catch(notChecked)
