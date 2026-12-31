@@ -1,7 +1,7 @@
 import { defineStet } from '@obelism/stet'
 
 // The public paths of the catch-all page. Any other path renders live
-const cached = ['/', '/about', '/contact']
+const cached = ['/', '/about', '/contact', '/token', '/stamp', '/members', '/offers']
 
 export default defineStet({
 	pages: {

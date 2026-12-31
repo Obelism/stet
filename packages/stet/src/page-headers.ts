@@ -10,6 +10,8 @@ const STALE_IF_ERROR = 86_400
 export type RenderOutcome = {
 	status: number | 'unresolved'
 	hasSetCookie: boolean
+	/** The app's own `Cache-Control` says `private` or `no-store`. */
+	refused?: boolean
 	renderError: boolean
 	versionMatches: boolean
 	tags: string[]
@@ -30,6 +32,7 @@ export function decidePageHeaders(
 	if (
 		(status !== 200 && status !== 404) ||
 		outcome.hasSetCookie ||
+		outcome.refused ||
 		outcome.renderError ||
 		outcome.noStore ||
 		!outcome.versionMatches ||
@@ -71,6 +74,12 @@ export function decidePageHeaders(
 		'Cache-Control': 'public, max-age=0, must-revalidate',
 		...(tags.length && { 'Cache-Tag': tags.join(',') }),
 	}
+}
+
+export function refusesStore(cacheControl: string | null) {
+	return (cacheControl ?? '')
+		.split(',')
+		.some((directive) => /^\s*(?:private|no-store)\s*(?:=|$)/i.test(directive))
 }
 
 export function withoutVaryOnEtags(vary: string | null) {

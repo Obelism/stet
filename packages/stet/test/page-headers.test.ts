@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decidePageHeaders, withoutVaryOnEtags, type RenderOutcome } from '../src/page-headers.ts'
+import {
+	decidePageHeaders,
+	refusesStore,
+	withoutVaryOnEtags,
+	type RenderOutcome,
+} from '../src/page-headers.ts'
 
 const good: RenderOutcome = {
 	status: 200,
@@ -43,6 +48,7 @@ describe('decidePageHeaders', () => {
 		['a 500', { status: 500 }],
 		['a redirect', { status: 307 }],
 		['a cookie', { hasSetCookie: true }],
+		['an answer the app says is private', { refused: true }],
 		['a render error', { renderError: true }],
 		['another version', { versionMatches: false }],
 		['an invalid tag', { tags: ['has space'] }],
@@ -80,5 +86,32 @@ describe('decidePageHeaders', () => {
 	it('removes only the etags from Vary', () => {
 		expect(withoutVaryOnEtags('X-Waku-Etags')).toBe('')
 		expect(withoutVaryOnEtags('Accept-Encoding, x-waku-etags')).toBe('Accept-Encoding')
+	})
+})
+
+describe('refusesStore', () => {
+	it.each([
+		'private',
+		'no-store',
+		'PRIVATE',
+		'max-age=0, No-Store',
+		'private="x-foo"',
+		'private="x-foo, x-bar", max-age=60',
+		'public,private',
+	])('refuses %s', (value) => {
+		expect(refusesStore(value)).toBe(true)
+	})
+
+	it.each([
+		null,
+		'',
+		'public, max-age=60',
+		'no-cache',
+		'x-no-store',
+		'no-store-x',
+		'privately',
+		'community="private"',
+	])('allows %s', (value) => {
+		expect(refusesStore(value)).toBe(false)
 	})
 })
