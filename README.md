@@ -66,6 +66,10 @@ cache. **A `304` only updates `Cache-Control`** (see
 `Cloudflare-CDN-Cache-Control` and the tags: when one of them changes, the page
 is sent whole. The `ETag` of data likewise differs per state.
 
+A visitor gets the page's `ETag` as a weak one, as Cloudflare removes a strong one
+of HTML. A browser that still has the page is answered `304`. A cached navigation
+payload is sent as `text/x-component`, so that Cloudflare compresses it.
+
 ### Catch-all pages
 
 A policy on a root `[...slugs]` page covers every path without a page of its
@@ -142,7 +146,7 @@ makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 - Stet's `Cache-Control` is `public, max-age=0, must-revalidate`, or
   `private, no-store` for a page that can't be stored, such as one with a
   `Set-Cookie`. An answer that gets a cookie from `onRequest` is made `private`,
-  and the page itself stays cached.
+  a `304` too, and the page itself stays cached.
 - On a path with a policy, an answer that the app gives a `Cache-Control` with
   `private` or `no-store` is never stored, also when middleware gives it. The
   same goes for `CDN-Cache-Control` and `Cloudflare-CDN-Cache-Control`.

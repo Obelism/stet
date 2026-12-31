@@ -94,6 +94,24 @@ test('a: a dynamic page beside a cached param route is not cached', async () => 
 	}
 })
 
+test('a: a browser gets a 304 for a page it has, HTML and RSC', async () => {
+	const key = freshKey('etag')
+	for (const path of [`/products/${key}`, rsc(`/products/${key}`)]) {
+		const encoding = { 'accept-encoding': 'br' }
+		await get(path, encoding)
+		const page = await get(path, encoding)
+		const etag = page.headers.get('etag') ?? ''
+		assert.match(etag, /^W\//, path)
+		assert.equal(page.headers.get('content-encoding'), 'br', path)
+
+		const again = await get(path, { ...encoding, 'if-none-match': etag })
+		assert.equal(again.status, 304, path)
+		assert.equal(again.body, '', path)
+		assert.equal(again.headers.get('etag'), etag, path)
+		assert.equal((await get(path, encoding)).cache, 'HIT', path)
+	}
+})
+
 test('b: cookies, tracking params and etags neither fragment nor leak into the cache', async () => {
 	const key = freshKey('b')
 	const noise = {

@@ -213,6 +213,26 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			}
 			const visible = new Response(response.body, response)
 			visible.headers.delete(RAN_HEADER)
+			// Cloudflare compresses no response without a type
+			if (
+				new URL(request.url).pathname.startsWith('/RSC/') &&
+				!visible.headers.has('Content-Type')
+			) {
+				visible.headers.set('Content-Type', 'text/x-component')
+			}
+			// Only a page that can be cached has one
+			const etag = visible.headers.get('ETag')?.replace(/^W\//, '')
+			if (etag) {
+				// Cloudflare removes a strong ETag of HTML
+				visible.headers.set('ETag', `W/${etag}`)
+				if (visible.status === 200 && matchesEtag(original.headers.get('If-None-Match'), etag)) {
+					await visible.body?.cancel()
+					for (const name of ['Content-Type', 'Content-Length', 'Content-Encoding']) {
+						visible.headers.delete(name)
+					}
+					return new Response(null, { status: 304, headers: visible.headers })
+				}
+			}
 			return visible
 		} catch (error) {
 			console.warn({ message: 'page entrypoint failed', error: String(error) })

@@ -327,6 +327,27 @@ describe('5. a burst of publishes shares its purge calls', () => {
 	})
 })
 
+describe('a browser revalidation', () => {
+	const app = running()
+
+	for (const { format, url } of FORMATS) {
+		it(`${format}: is a 304 from the cache, without a body`, async () => {
+			const first = await app.send(url('/about'))
+			const etag = first.headers.get('etag')!
+			assert.match(etag, /^W\//)
+			const again = await app.send(url('/about'), { headers: { 'if-none-match': etag } })
+			assert.deepEqual([again.status, again.body], [304, ''])
+			assert.equal(again.headers.get('etag'), etag)
+			assert.equal(again.headers.get('cf-cache-status'), 'HIT')
+		})
+	}
+
+	it('gets the payload with a type that Cloudflare compresses', async () => {
+		const payload = await app.send(rsc('/about'))
+		assert.equal(payload.headers.get('content-type'), 'text/x-component')
+	})
+})
+
 describe('6. the app builds without a login', () => {
 	it('with the AI binding, no Cloudflare variables and an empty home', () => {
 		assert.deepEqual(

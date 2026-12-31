@@ -215,6 +215,12 @@ distortion (SSIM). Nothing on our side changes it.
   An entry whose headers have to change needs another `ETag`. Before that was
   done, data and pages stored while settling stayed short-lived for as long as
   their content did not change.
+- Cloudflare removes the strong `ETag` of HTML on its way to the browser, also
+  with `accept-encoding: identity` (measured 2026-12-31). A weak one is kept,
+  according to its docs.
+- A response without a `Content-Type`, as Waku's RSC payload, is not compressed:
+  53.7 KB, where the brotli HTML of the same page was 16.1 KB (measured
+  2026-12-31).
 - A Worker that no longer has a `queue` handler cannot be deployed while it is
   still a consumer of a queue: remove the consumer first.
 - A render error after streaming started is a `200`; the only signal is
