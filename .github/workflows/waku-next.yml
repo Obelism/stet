@@ -33,6 +33,6 @@ jobs:
           docker run --rm \
             -v "$PWD:/repo:ro" -w /repo \
             -v "$GITHUB_STEP_SUMMARY:/summary" -e GITHUB_STEP_SUMMARY=/summary \
-            -e NODE_OPTIONS=--dns-result-order=ipv4first \
+            --sysctl net.ipv6.conf.all.disable_ipv6=1 \
             -e WAKU "node:$(cat .nvmrc)" \
             sh -c 'git config --global safe.directory /repo && npm run test:waku -- "$WAKU"'
