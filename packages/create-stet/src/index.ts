@@ -42,7 +42,8 @@ try {
 				cloudflare: options.cloudflare,
 				versions,
 				templates,
-				dryRun: options.dryRun,
+				// `npm create … adopt --dry-run` without `--` only reaches npm
+				dryRun: options.dryRun || process.env.npm_config_dry_run === 'true',
 				yes: options.yes,
 				ask: interactive ? askSetup : undefined,
 				confirm: interactive ? confirm : undefined,

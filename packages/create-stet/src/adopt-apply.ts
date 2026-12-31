@@ -1,14 +1,13 @@
-// Applies a plan: installs, writes, builds. Git is only read, to undo with.
+// Applies a plan: installs, writes, builds.
 
-import { execFile, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { lstat, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, posix } from 'node:path'
-import { promisify } from 'node:util'
+import { join } from 'node:path'
 import { isLinked, type Found } from './adopt-find.ts'
 import { docs, type Note } from './adopt-notes.ts'
 import type { Plan, Step } from './adopt-plan.ts'
 import { clean, quote } from './adopt-print.ts'
+import { changed, generated, git, installFiles, read, succeeds, tracker } from './adopt-undo.ts'
 
 export type Output = { log: (text: string) => void; error: (text: string) => void }
 
@@ -17,10 +16,23 @@ export type Runner = (command: string[], cwd: string) => Promise<number>
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
+/** What npm set for this run, which would change what the install and build in it do. */
+const OUTER =
+	/^npm_(package_|lifecycle_|config_(dry_run$|prefix$|local_prefix$|global$|location$|workspaces?$|include_workspace_root$|save|package$|package_lock|call$|yes$|omit$|include$|production$|only$))/i
+
+export const nestedEnv = (env: NodeJS.ProcessEnv) =>
+	Object.fromEntries(Object.entries(env).filter(([name]) => !OUTER.test(name)))
+
 export const run: Runner = ([command, ...args], cwd) =>
 	new Promise((resolve) => {
-		const child = spawn(command!, args, { cwd, stdio: 'inherit' })
-		const forward = (signal: NodeJS.Signals) => child.kill(signal)
+		const child = spawn(command!, args, { cwd, stdio: 'inherit', env: nestedEnv(process.env) })
+		const forward = (signal: NodeJS.Signals) => {
+			// A terminal sends Ctrl+C to the child itself
+			const terminal = process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY
+			if (signal !== 'SIGINT' || !terminal) {
+				child.kill(signal)
+			}
+		}
 		const done = (code: number) => {
 			SIGNALS.forEach((signal) => process.removeListener(signal, forward))
 			resolve(code)
@@ -33,75 +45,39 @@ export const run: Runner = ([command, ...args], cwd) =>
 		child.on('exit', (code) => done(code ?? 1))
 	})
 
-const git = async (cwd: string, ...args: string[]) =>
-	(await promisify(execFile)('git', ['--no-optional-locks', ...args], { cwd, maxBuffer: 1e8 }))
-		.stdout
-
-const succeeds = (cwd: string, ...args: string[]) =>
-	git(cwd, ...args).then(
-		() => true,
-		() => false,
-	)
-
-/** The app, and what an install changes in its workspace. */
-function paths({ workspace }: Found, root: string) {
-	const shared = [
-		'package.json',
-		'pnpm-workspace.yaml',
-		'package-lock.json',
-		'pnpm-lock.yaml',
-		'yarn.lock',
-		'bun.lock',
-		'bun.lockb',
-	]
-	return [
-		'.',
-		...(workspace
-			? shared
-					.map((file) => posix.join(workspace.path, file))
-					.filter((file) => existsSync(join(root, file)))
-			: []),
-	]
-}
-
-/** What changed in the app since the last commit, as paths from the app. */
-async function changed(root: string, found: Found) {
-	const prefix = (await git(root, 'rev-parse', '--show-prefix')).trim()
-	const status = await git(
-		root,
-		'status',
-		'--porcelain',
-		// The user's git config may hide them
-		'--untracked-files=normal',
-		'-z',
-		'--no-renames',
-		'--',
-		...paths(found, root),
-	)
-	return status
-		.split('\0')
-		.filter(Boolean)
-		.map((entry) => ({
-			isNew: entry.startsWith('??'),
-			path: posix.relative(`/${prefix}`, `/${entry.slice(3)}`),
-		}))
-}
-
 const files = (steps: Step[]) => steps.filter((step) => step.type === 'file')
 const installs = (steps: Step[]) => steps.filter((step) => step.type === 'run')
 
-// pnpm fails an install over a build script that nobody allowed
-async function pnpmBlocks(root: string, { manager, workspace }: Found) {
+/** The dependencies whose build script pnpm would not run. */
+async function pnpmBlocks(root: string, { manager, workspace, cloudflare }: Found, steps: Step[]) {
 	if (manager !== 'pnpm') {
-		return false
+		return []
 	}
 	const folder = join(root, workspace?.path ?? '.')
-	const settings = await Promise.all(
-		['pnpm-workspace.yaml', 'package.json'].map((file) =>
-			readFile(join(folder, file), 'utf8').catch(() => ''),
-		),
+	const settings = (
+		await Promise.all(['pnpm-workspace.yaml', 'package.json'].map((file) => read(folder, file)))
 	)
-	return !/dangerouslyAllowAllBuilds|\bworkerd\b/.test(settings.join())
+		.join('\n')
+		.replace(/(^|\s)#.*$/gm, '')
+	/** The value of a key, as a list or map in YAML or JSON. */
+	const of = (key: string) =>
+		new RegExp(
+			`${key}["']?[ \\t]*:[ \\t]*(\\{[^}]*\\}|\\[[^\\]]*\\]|(?:\\r?\\n(?:[ \\t]+.*|- .*)?)*)`,
+		).exec(settings)?.[1] ?? ''
+	const has = (text: string, name: string) => new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(text)
+	// Wrangler brings esbuild
+	const wrangler =
+		cloudflare?.kind !== 'v2' && !files(steps).some(({ path }) => path === 'cloudflare.config.ts')
+	return [...(wrangler ? ['esbuild'] : []), 'workerd'].filter((name) => {
+		if (has(of('ignoredBuiltDependencies'), name)) {
+			return true
+		}
+		return !(
+			/dangerouslyAllowAllBuilds["']?\s*:\s*true/.test(settings) ||
+			new RegExp(`(?<![\\w-])${name}["']?\\s*:\\s*true`).test(of('allowBuilds')) ||
+			has(of('onlyBuiltDependencies'), name)
+		)
+	})
 }
 
 /** Why this can't be applied, or git could not undo it all. */
@@ -117,28 +93,45 @@ export async function refusals(root: string, found: Found, { steps }: Plan) {
 	const reasons: string[] = []
 	const dirty = await changed(root, found)
 	if (dirty.length) {
-		const names = dirty.slice(0, 5).map(({ path }) => path)
+		const names = dirty.slice(0, 5)
 		reasons.push(
 			`There are uncommitted changes (${names.join(', ')}${dirty.length > 5 ? ', …' : ''}). Commit them first, so that git can undo everything.`,
 		)
 	}
-	if (installs(steps).length && (await pnpmBlocks(root, found))) {
+	const install = installs(steps).length > 0
+	const blocked = install ? await pnpmBlocks(root, found, steps) : []
+	if (blocked.length) {
 		reasons.push(
-			'pnpm would refuse the build scripts of workerd and esbuild. Add `allowBuilds: { esbuild: true, workerd: true }` to pnpm-workspace.yaml and commit it.',
+			`pnpm would refuse the build scripts of ${blocked.join(' and ')}. Set \`allowBuilds: { ${blocked.map((name) => `${name}: true`).join(', ')} }\` in pnpm-workspace.yaml and commit it.`,
 		)
 	}
+	const tracked = (path: string) =>
+		succeeds(root, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path)
+	/** Every file that may be changed, and whether git has to be able to restore it. */
 	const written = files(steps).map(({ path, before }) => ({ path, exists: before !== undefined }))
-	if (installs(steps).length) {
+	if (install) {
 		if (found.links.has('package.json')) {
 			reasons.push('package.json is a symbolic link, so git would not see the install.')
 		}
-		written.push({ path: 'package.json', exists: true })
+		for (const path of installFiles(found)) {
+			if (await read(root, path).then((code) => code !== undefined)) {
+				written.push({ path, exists: true })
+			}
+		}
 	}
 	for (const { path, exists } of written) {
-		if (exists && !(await succeeds(root, 'ls-files', '--error-unmatch', '--', path))) {
+		if (exists && !(await tracked(path))) {
 			reasons.push(`${path} is not tracked by git. Commit it first.`)
 		} else if (!exists && (await succeeds(root, 'check-ignore', '-q', '--', path))) {
 			reasons.push(`git ignores ${path}, which would be created. Change .gitignore first.`)
+		}
+	}
+	for (const path of [...written.map(({ path }) => path), generated(found)]) {
+		const flags = await git(root, '--literal-pathspecs', 'ls-files', '-v', '--', path)
+		if (/^[a-zS] /.test(flags)) {
+			reasons.push(
+				`git is told to skip changes to ${path} (skip-worktree or assume-unchanged), so it can't undo them. Clear that first: git update-index --no-skip-worktree --no-assume-unchanged ${quote(path)}`,
+			)
 		}
 	}
 	return [...new Set(reasons)]
@@ -156,11 +149,13 @@ function builds(scripts: Record<string, string>, name: string, seen = new Set<st
 			return key !== name
 		}
 		return script.split('&&').every((part) => {
-			const command = part.trim().replace(/^(\w+=[\w./:-]* +)+/, '')
+			const command = part
+				.trim()
+				.replace(/^((NODE_ENV|CLOUDFLARE_ENV|CLOUDFLARE_INCLUDE_PROCESS_ENV|CI)=[\w.-]* +)+/, '')
 			if (/^(waku build|tsc|wrangler types)( [\w./=-]+)*$/.test(command)) {
 				return true
 			}
-			const other = /^(?:(?:npm|pnpm|yarn|bun) run|pnpm|yarn) ([\w:.-]+)$/.exec(command)?.[1]
+			const other = /^(?:npm|pnpm|yarn|bun) run ([\w:.-]+)$/.exec(command)?.[1]
 			return !!other && builds(scripts, other, seen)
 		})
 	})
@@ -189,7 +184,7 @@ const shown = (command: string[]) => command.map(quote).join(' ')
 /** Why the files are no longer what the plan was made from. */
 async function stale(root: string, steps: Step[]) {
 	for (const { path, before } of files(steps)) {
-		const now = await readFile(join(root, path), 'utf8').catch(() => undefined)
+		const now = await read(root, path)
 		const exists = await lstat(join(root, path)).then(
 			() => true,
 			() => false,
@@ -217,10 +212,8 @@ async function writeAll(root: string, writes: Write[]) {
 		for (const { path, before } of done) {
 			const target = join(root, path)
 			// Someone else's file, which appeared just now
-			if (before === undefined && (error as NodeJS.ErrnoException).code === 'EEXIST') {
-				if (path === done.at(-1)!.path) {
-					continue
-				}
+			if ((error as NodeJS.ErrnoException).code === 'EEXIST' && path === done.at(-1)!.path) {
+				continue
 			}
 			try {
 				if (before === undefined) {
@@ -257,25 +250,6 @@ async function writesOf(root: string, steps: Step[]) {
 	return writes
 }
 
-async function undo(root: string, found: Found, { steps }: Plan) {
-	const all = await changed(root, found)
-	const of = (isNew: boolean) => all.filter((file) => file.isNew === isNew).map(({ path }) => path)
-	const commands = [
-		...(of(false).length ? [['git', 'restore', '--staged', '--worktree', '--', ...of(false)]] : []),
-		...(installs(steps).length ? [[found.manager, 'install']] : []),
-		// After the install, which writes a lockfile where there was none
-		...(of(true).length ? [['git', 'clean', '-fd', '--', ...of(true)]] : []),
-		// Ignored only until .gitignore is restored
-		...(files(steps).some(({ path }) => path === '.gitignore') &&
-		existsSync(join(root, '.cloudflare'))
-			? [['rm', '-rf', '.cloudflare']]
-			: []),
-	]
-	return commands.length
-		? `To undo, in this folder:\n${commands.map((command) => `  ${shown(command)}`).join('\n')}`
-		: 'There is nothing to undo.'
-}
-
 const list = (notes: Note[]) => notes.map(({ text }) => `- ${clean(text)}`).join('\n')
 
 export async function apply(
@@ -289,24 +263,48 @@ export async function apply(
 		stopped = true
 	}
 	SIGNALS.forEach((signal) => process.on(signal, stop))
+	const before = await read(root, 'package.json')
+	const changes = await tracker(root, found, plan.steps)
 	const fail = async (message: string) => {
-		error(`\n${message}\n${await undo(root, found, plan)}`)
+		error(`\n${message}\n${(await changes.undo()).text}`)
 		return stopped ? 130 : 1
+	}
+	const nothing = (why: string) => {
+		error(`\n${why} Nothing was changed. Run this again.`)
+		return 1
 	}
 	try {
 		// Again, as the question may have been open for a while
 		const early = (await stale(root, plan.steps)) ?? (await refusals(root, found, plan))[0]
 		if (early) {
-			error(`\n${early} Nothing was changed. Run this again.`)
-			return 1
+			return nothing(early)
 		}
 
-		for (const command of installs(plan.steps).flatMap((step) => step.commands)) {
+		const commands = installs(plan.steps).flatMap((step) => step.commands)
+		if (stopped) {
+			nothing('Stopped.')
+			return 130
+		}
+		for (const command of commands) {
 			log(`\n$ ${shown(command)}`)
 			const code = await run(command, root)
 			if (stopped || code) {
+				await changes.installed()
 				return await fail(
 					`${stopped ? 'Stopped during' : 'Failed:'} the install. No file of the plan was written, but package.json, the lockfile and node_modules may have changed.`,
+				)
+			}
+		}
+
+		if (commands.length) {
+			await changes.installed()
+			const manifest = await read(root, 'package.json')
+			const adds = commands.some((command) =>
+				command.some((part) => part.startsWith('@obelism/stet@')),
+			)
+			if (manifest === before || (adds && !manifest?.includes('"@obelism/stet"'))) {
+				return await fail(
+					'The install left package.json without what it had to add, so no file was written. Is dry-run set in an .npmrc?',
 				)
 			}
 		}
@@ -319,7 +317,15 @@ export async function apply(
 			if (late) {
 				return await fail(`${late} The dependencies are installed, but no file was written.`)
 			}
-			await writeAll(root, await writesOf(root, plan.steps))
+			const writes = await writesOf(root, plan.steps)
+			for (const { path, before } of writes) {
+				changes.editing(path, before!)
+			}
+			if (stopped) {
+				return await fail('Stopped. The dependencies are installed, but no file was written.')
+			}
+			await writeAll(root, writes)
+			writes.forEach(({ path, after }) => changes.wrote(path, after))
 		} catch (cause) {
 			return await fail(`Writing failed, after the install: ${(cause as Error).message}`)
 		}
@@ -330,20 +336,22 @@ export async function apply(
 		const only = skipped
 			? 'Your `build` script may do more than build, so it is not run here: only `waku build`.'
 			: ''
+		if (stopped) {
+			return await fail('Stopped. The changes are made and kept.')
+		}
 		if (!blocking.length) {
 			log(`${only && `\n${only}`}\n$ ${shown(command)}`)
 			const code = await run(command, root)
+			await changes.built()
 			if (stopped || code) {
 				return await fail(
 					`${stopped ? 'The build was stopped' : 'The build failed'}. The changes are made and kept. To run it yourself: ${shown(command)}\nIf your app needs variables or other steps before a build, do those first.`,
 				)
 			}
-		} else if (stopped) {
-			return await fail('Stopped. The changes are made and kept.')
 		}
 
-		const changes = await changed(root, found)
-		log(`\nApplied. Changed or new:\n${changes.map(({ path }) => `  ${clean(path)}`).join('\n')}`)
+		const { text, changed: mine } = await changes.undo()
+		log(`\nApplied. Changed or new:\n${mine.map((path) => `  ${clean(path)}`).join('\n')}`)
 		if (blocking.length) {
 			log(
 				`\nNot built yet. First (code to copy is in the plan above):\n${list(blocking)}\nThen build with: ${shown(command)}`,
@@ -356,7 +364,7 @@ export async function apply(
 			log(`\nStill for you to look at:\n${list(others)}`)
 		}
 		const script = (name: string) => `${found.manager} run ${name}`
-		log(`\n${await undo(root, found, plan)}`)
+		log(`\n${text}`)
 		log(
 			`\nNext: ${found.manifest.scripts?.dev ? script('dev') : shown([...EXEC[found.manager], 'waku', 'dev'])}, then deploy, then turn caching on page by page:\n${docs('5-turn-on-one-page-at-a-time')}\nNothing was committed or deployed.`,
 		)

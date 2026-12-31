@@ -1,12 +1,8 @@
-import { execFileSync } from 'node:child_process'
 import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { versions } from '../scripts/versions.ts'
-import { buildCommand, type Runner } from '../src/adopt-apply.ts'
-import { adopt } from '../src/adopt.ts'
+import { buildCommand, nestedEnv } from '../src/adopt-apply.ts'
 import type { Found } from '../src/adopt-find.ts'
 import { parseArguments } from '../src/scaffold.ts'
 import {
@@ -14,13 +10,11 @@ import {
 	manifest,
 	onCloudflare,
 	plain,
-	recorder,
 	snapshot,
 	write,
 	type Files,
 } from './fixtures.ts'
-
-const templates = fileURLToPath(new URL('..', import.meta.url))
+import { apply, fake, git as gitIn, repository as repositoryIn, undo as undoIn } from './harness.ts'
 
 let folder: string
 beforeEach(async () => {
@@ -28,75 +22,10 @@ beforeEach(async () => {
 })
 afterEach(() => rm(folder, { recursive: true, force: true }))
 
-const git = (...args: string[]) =>
-	execFileSync(
-		'git',
-		[
-			'-c',
-			'user.name=Test',
-			'-c',
-			'user.email=test@example.com',
-			'-c',
-			'commit.gpgsign=false',
-		].concat(args),
-		{ cwd: folder, encoding: 'utf8' },
-	)
-
-const commit = () => {
-	git('add', '--all')
-	git('commit', '--quiet', '--message', 'x')
-}
-
-async function repository(files: Files = plain(), app = '.') {
-	await write(folder, { '.gitignore': 'node_modules\ndist\n' })
-	await write(join(folder, app), { ...files, ...installed() })
-	git('init', '--quiet')
-	commit()
-	return join(folder, app)
-}
-
-/** Installs by writing the dependency, as a package manager does. */
-function fake(on: (command: string[], cwd: string) => Promise<number | void> = async () => {}) {
-	const commands: string[] = []
-	const runner: Runner = async (command, cwd) => {
-		commands.push(command.join(' '))
-		if (command[1] === 'i') {
-			const path = join(cwd, 'package.json')
-			const content = JSON.parse(await readFile(path, 'utf8')) as {
-				dependencies: Record<string, string>
-			}
-			content.dependencies[`added-${commands.length}`] = '1.0.0'
-			await writeFile(path, `${JSON.stringify(content, null, 2)}\n`)
-		}
-		return (await on(command, cwd)) ?? 0
-	}
-	return { runner, commands }
-}
-
-async function apply(
-	root: string,
-	{ yes = true, ...options }: Partial<Parameters<typeof adopt>[1]> = {},
-	runner = fake(),
-) {
-	const output = recorder()
-	const code = await adopt(root, {
-		versions: versions(),
-		templates,
-		yes,
-		runner: runner.runner,
-		output,
-		...options,
-	})
-	return { code, commands: runner.commands, text: output.text(), errors: output.errors() }
-}
-
+const git = (...args: string[]) => gitIn(folder, ...args)
+const repository = (files?: Files, app?: string) => repositoryIn(folder, files, app)
+const undo = (text: string, cwd?: string) => undoIn(folder, text, cwd)
 const read = (path: string) => readFile(join(folder, path), 'utf8')
-
-/** Runs what was printed to undo with, but for the install. */
-function undo(text: string, cwd = folder) {
-	const commands = text.split('\n').filter((line) => /^ {2}(git|rm) /.test(line))
-	execFileSync('bash', ['-ec', commands.join('\n')], { cwd })
-}
 
 describe('applying', () => {
 	it('installs, writes what the plan has, and builds', async () => {
@@ -124,7 +53,7 @@ describe('applying', () => {
 			dependencies: Record<string, string>
 		}
 		expect(content.scripts.deploy).toBe('waku build && wrangler deploy')
-		expect(Object.keys(content.dependencies)).toContain('added-1')
+		expect(Object.keys(content.dependencies)).toContain('@obelism/stet')
 	})
 
 	it('prints commands that undo it, in a workspace too', async () => {
@@ -144,10 +73,10 @@ describe('applying', () => {
 			}),
 		)
 		expect(text).toContain(
-			'git restore --staged --worktree -- package.json ../../package-lock.json',
+			'git --literal-pathspecs restore --staged --worktree -- package.json ../../package-lock.json',
 		)
 		expect(text).toContain('npm install')
-		undo(text, root)
+		await undo(text, root)
 		expect(git('status', '--porcelain', '--untracked-files=all')).toBe('')
 	})
 
@@ -163,7 +92,7 @@ describe('applying', () => {
 			}),
 		)
 		// The v2 plan has a manual step for nothing, so it builds
-		undo(text)
+		await undo(text)
 		expect(git('status', '--porcelain', '--untracked-files=all')).toBe('')
 	})
 
@@ -336,7 +265,7 @@ describe('what fails', () => {
 		expect(commands).toHaveLength(1)
 		expect(errors).toContain('No file of the plan was written')
 		expect(await read('wrangler.jsonc')).toContain('"main"')
-		undo(errors)
+		await undo(errors)
 		expect(git('status', '--porcelain', '--untracked-files=all')).toBe('')
 	})
 
@@ -364,7 +293,7 @@ describe('what fails', () => {
 		expect(errors).toContain('The build failed. The changes are made and kept.')
 		expect(errors).toContain('npm run build')
 		expect(await read('src/stet.ts')).toContain('bypass')
-		undo(errors)
+		await undo(errors)
 		expect(git('status', '--porcelain', '--untracked-files=all')).toBe('')
 	})
 
@@ -385,6 +314,63 @@ describe('what fails', () => {
 		expect(code).toBe(130)
 		expect(errors).toContain(expected)
 		expect(errors).toContain('To undo')
+	})
+})
+
+describe('what a nested command inherits', () => {
+	it('is what a user set for the registry, not what npm set for this run', () => {
+		const kept = {
+			PATH: '/bin',
+			npm_config_registry: 'r',
+			'npm_config_//registry/:_authToken': 't',
+			npm_config_https_proxy: 'p',
+			npm_config_userconfig: 'u',
+			npm_config_cache: 'c',
+			// Some set it for safety
+			npm_config_ignore_scripts: 'true',
+		}
+		const dropped = [
+			'npm_config_dry_run',
+			'NPM_CONFIG_PREFIX',
+			'npm_config_local_prefix',
+			'npm_config_global',
+			'npm_config_workspaces',
+			'npm_config_save',
+			'npm_config_save_exact',
+			'npm_config_package',
+			'npm_config_yes',
+			'npm_config_package_lock',
+			'npm_package_json',
+			'npm_lifecycle_event',
+		]
+		expect(
+			nestedEnv({ ...kept, ...Object.fromEntries(dropped.map((name) => [name, 'x'])) }),
+		).toEqual(kept)
+	})
+})
+
+describe('pnpm build scripts', () => {
+	it.each([
+		['', 'esbuild and workerd'],
+		['allowBuilds:\n  esbuild: true\n  workerd: false\n', 'of workerd.'],
+		['allowBuilds:\n  workerd: true\n', 'of esbuild.'],
+		[
+			'onlyBuiltDependencies:\n- esbuild\n- workerd\nignoredBuiltDependencies:\n  - workerd\n',
+			'of workerd.',
+		],
+		['# workerd: true\nallowBuilds: { esbuild: true }\n', 'of workerd.'],
+		['allowBuilds:\n  esbuild: true\n  workerd: true\n', undefined],
+		['onlyBuiltDependencies: [esbuild, workerd]\n', undefined],
+		['dangerouslyAllowAllBuilds: true\n', undefined],
+	])('%o', async (settings, blocked) => {
+		const root = await repository({
+			...plain(),
+			'pnpm-lock.yaml': '',
+			'pnpm-workspace.yaml': settings,
+		})
+		const { code, errors } = await apply(root)
+		expect(code).toBe(blocked ? 1 : 0)
+		expect(errors).toContain(blocked ?? '')
 	})
 })
 
@@ -413,6 +399,11 @@ describe('the build', () => {
 	})
 
 	it.each<[Record<string, string>, boolean]>([
+		[{ build: 'CLOUDFLARE_ENV=staging CI=1 waku build' }, true],
+		[{ build: 'PATH=./bin waku build' }, false],
+		[{ build: 'NODE_OPTIONS=--require=./deploy.js waku build' }, false],
+		[{ build: 'pnpm tsc && waku build', tsc: 'tsc' }, false],
+		[{ build: 'yarn types && waku build', types: 'wrangler types' }, false],
 		[{ build: 'waku build' }, true],
 		[{ build: 'tsc --noEmit && NODE_ENV=production waku build' }, true],
 		[{ build: 'npm run types && waku build', types: 'wrangler types' }, true],

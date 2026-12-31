@@ -85,7 +85,7 @@ export async function adopt(
 	}
 	if (!yes && !confirm) {
 		log(
-			`\nNothing was changed, as there is no terminal to ask on. To apply this, commit your work and add --yes. ${byHand}`,
+			`\nNothing was changed, as there is no terminal to ask on. To apply this, commit your work and add --yes (after -- with npm create). ${byHand}`,
 		)
 		return 0
 	}

@@ -6,8 +6,8 @@ For a worked example with tests, see [`apps/existing`](../apps/existing).
 
 `npm create @obelism/stet@latest adopt`, in your app's folder, shows these steps for
 your own app, and applies them when you say so. It wants a git repository without
-uncommitted changes, and prints the commands that undo what it did. It never
-commits or deploys. [More about the command](../packages/create-stet/README.md#an-existing-waku-app).
+uncommitted changes, and prints commands that undo what it changed. It never
+commits or runs a deploy script. [More about the command](../packages/create-stet/README.md#an-existing-waku-app).
 
 Stet works with one Waku version, `1.0.0-rc.8`, and needs React 19.3.
 

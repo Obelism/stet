@@ -202,10 +202,26 @@ try {
 			`git init --quiet && npm install --no-audit --no-fund && git add -A && ${git} commit --quiet -m app`,
 			app,
 		)
+		const command = `npm exec --yes --package=${tarball('obelism-create-stet-')}`
+		const status = () => execFileSync('git', ['status', '--porcelain'], { cwd: app }).toString()
+		// Without `--`, npm takes the flags for itself
+		for (const [flag, expected] of [
+			['--dry-run', 'Nothing was changed. By hand'],
+			['--yes', 'no terminal to ask on'],
+		]) {
+			const output = await runAsync(`${command} create-stet adopt ${flag} </dev/null`, app)
+			if (!output.includes(expected!) || status()) {
+				throw new Error(`${name}: ${flag} without -- did not leave the app alone`)
+			}
+		}
+		// Flags that would change the install inside, if it got them
 		const output = await runAsync(
-			`npm exec --yes --package=${tarball('obelism-create-stet-')} -- create-stet adopt --yes ${flags}`,
+			`${command} --no-save --no-package-lock --ignore-scripts -- create-stet adopt --yes ${flags}`,
 			app,
 		)
+		if (!status().includes('package-lock.json')) {
+			throw new Error(`${name}: the install did not write the lockfile`)
+		}
 		const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>
 		}
