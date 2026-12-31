@@ -191,6 +191,7 @@ function lifecycle(settings: Settings, file: string) {
 	)
 	if (gone.length) {
 		notes.push({
+			blocks: true,
 			text: `${file}: "exports" has ${gone.join(' and ')} as something other than a live Durable Object, as after going back from Stet, so no lines are added. Once that change is deployed, replace the entry; the class starts with no data:`,
 			block: exportsText(gone),
 		})
@@ -198,6 +199,7 @@ function lifecycle(settings: Settings, file: string) {
 	}
 	if (migrates && exported) {
 		notes.push({
+			blocks: true,
 			text: `${file}: it has both "migrations" and Durable Objects in "exports", which Wrangler refuses in one environment. Settle on one, and create RateLimiter and Revalidator with it.`,
 		})
 		return { missing: [], migrates, notes }
@@ -319,6 +321,7 @@ export function changeWrangler(
 		// Left to the user below
 	}
 	notes.push({
+		blocks: true,
 		text: `${file}: it could not be edited safely. Change it yourself:`,
 		block: [
 			...mains.map((env) => `remove ${env === undefined ? '' : `env.${env}.`}"main"`),
@@ -338,6 +341,7 @@ export function tomlChange(file: string): CloudflareChange {
 		settings: {},
 		notes: [
 			{
+				blocks: true,
 				text: `${file}: TOML is not read, so conflicts aren't checked: \`npx @obelism/stet config\` reports them. Remove \`main\` if it only names Waku's entry, and create the Durable Objects with these lines, or with one more migration if it has [[migrations]]:`,
 				block: CLASSES.map(
 					(name) => `[exports.${name}]\ntype = "durable-object"\nstorage = "sqlite"`,
@@ -392,6 +396,7 @@ export function changeWorkerConfig(
 	const missing = CLASSES.filter((name) => settings.exports?.[name]?.type !== 'durable-object')
 	if (missing.length) {
 		notes.push({
+			blocks: true,
 			text: 'cloudflare.config.ts: add to `worker`, which creates the Durable Objects of Stet:',
 			block: `exports: {\n${missing.map((name) => `\t${name}: { type: 'durable-object', storage: 'sqlite' },`).join('\n')}\n},`,
 		})

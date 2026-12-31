@@ -30,16 +30,24 @@ try {
 		}
 		return chosen
 	}
+	const confirm = async () => {
+		const prompt = createInterface({ input: process.stdin, output: process.stdout })
+		const answer = await prompt.question('Apply these changes? (y/N) ')
+		prompt.close()
+		return /^y(es)?$/i.test(answer.trim())
+	}
 	if (options.adopt) {
-		console.log(
+		process.exit(
 			await adopt(process.cwd(), {
 				cloudflare: options.cloudflare,
 				versions,
 				templates,
+				dryRun: options.dryRun,
+				yes: options.yes,
 				ask: interactive ? askSetup : undefined,
+				confirm: interactive ? confirm : undefined,
 			}),
 		)
-		process.exit()
 	}
 	let { name } = options
 	if (!name) {

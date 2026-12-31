@@ -27,7 +27,16 @@ import type { CloudflarePlugin, Versions } from './scaffold.ts'
 export type Step =
 	| { type: 'run'; title: string; details: string[]; commands: string[][] }
 	/** `before` is not there for a new file. */
-	| { type: 'file'; title: string; details: string[]; path: string; before?: string; after: string }
+	| {
+			type: 'file'
+			title: string
+			details: string[]
+			path: string
+			before?: string
+			after: string
+			/** For a file the install writes too: the change, made to what it is then. */
+			redo?: (code: string) => string | undefined
+	  }
 
 export type Plan = {
 	/** What was found, a line each. */
@@ -209,6 +218,12 @@ function scripts(found: Found, setup: CloudflarePlugin) {
 				path: 'package.json',
 				before: found.manifestCode,
 				after,
+				redo: (code) => {
+					const bom = code.startsWith('\uFEFF') ? '\uFEFF' : ''
+					const manifestCode = code.slice(bom.length)
+					const again = withDeploy({ ...found, manifestCode }, deploy)
+					return again && bom + again
+				},
 			}
 		}
 	}
@@ -230,6 +245,9 @@ function withDeploy({ parse, manifestCode }: Found, deploy: string) {
 	try {
 		const { node, comments } = parseJsonc(parse, manifestCode)!
 		const existing = unwrap(propertyOf(node, 'scripts')?.value)
+		if (propertyOf(existing, 'deploy')) {
+			return
+		}
 		const after = apply(
 			manifestCode,
 			existing
@@ -318,7 +336,7 @@ export function plan(found: Found, options: Options): Plan {
 	if (installs.step) {
 		steps.push(installs.step)
 	}
-	manual.push(...installs.elsewhere.map((text) => ({ text })))
+	manual.push(...installs.elsewhere.map((text) => ({ text, blocks: true as const })))
 
 	const config = found.wakuConfig
 	if (!config) {
@@ -342,6 +360,7 @@ export function plan(found: Found, options: Options): Plan {
 			}
 		} else if (change.kind === 'manual') {
 			manual.push({
+				blocks: true,
 				text: `Change ${config.path} yourself, as ${change.reason}. Strings are shown as …, keep yours:`,
 				block: change.snippet,
 			})
@@ -406,7 +425,10 @@ export function plan(found: Found, options: Options): Plan {
 			after: stetTs,
 		})
 	} else if (!sources.get(stet)!.includes('@obelism/stet')) {
-		manual.push({ text: `${stet} is read as Stet's settings. Move yours to another name.` })
+		manual.push({
+			text: `${stet} is read as Stet's settings. Move yours to another name.`,
+			blocks: true,
+		})
 	}
 	if (setup === 2 && !found.ignoresCloudflare) {
 		const before = found.gitignore
@@ -437,6 +459,7 @@ export function plan(found: Found, options: Options): Plan {
 			return true
 		}
 		notes.unshift({
+			...(!['package.json', '.gitignore'].includes(step.path) && { blocks: true }),
 			text: `${step.path} is a symbolic link, or in a linked folder, so it is left alone. Make this change where it points: ${step.title.toLowerCase()}.`,
 		})
 		return false
