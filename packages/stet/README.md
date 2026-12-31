@@ -51,6 +51,9 @@ export const getProduct = defineData({
 Besides your pages and data an app has `vite: stet()` in `waku.config.ts` and a
 short `wrangler.jsonc`. [The docs](https://stet.obelism.studio) have the rest.
 
+`@cloudflare/vite-plugin` 2, with `cloudflare.config.ts` and `cf deploy`, works
+[experimentally](https://github.com/Obelism/stet/blob/main/docs/existing-app.md#version-2-of-the-cloudflare-vite-plugin-experimental).
+
 ## License
 
 [MIT](LICENSE)

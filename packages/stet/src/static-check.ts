@@ -3,7 +3,8 @@ import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse, stetOptions } from './app-facts.ts'
 import { findDataFiles, usesDefineData } from './data-files.ts'
-import { exportsLines } from './lifecycle.ts'
+import { exportsLines, workerExportsLines } from './lifecycle.ts'
+import { pluginMajor } from './plugin-version.ts'
 import { readPageFacts } from './page-config.ts'
 import { readRouteFile } from './routes.ts'
 
@@ -68,6 +69,8 @@ export async function checkStatic(root: string, srcDir: string) {
 export const staticError = (problems: string[]) =>
 	`stet({ static: true }) has no cache, so every page has to be static:\n\n${problems
 		.map((problem) => `- ${problem}`)
-		.join(
-			'\n',
-		)}\n\nFix these, or remove \`static: true\`. Without it the Wrangler config also needs:\n\n${exportsLines()}\n(An app that has these Durable Objects already, in "exports" or "migrations", needs nothing.)`
+		.join('\n')}\n\nFix these, or remove \`static: true\`. Without it ${
+		pluginMajor() === 2
+			? `"worker" in cloudflare.config.ts also needs:\n\n${workerExportsLines()}\n(An app that has these Durable Objects already, in "exports", needs nothing.)`
+			: `the Wrangler config also needs:\n\n${exportsLines()}\n(An app that has these Durable Objects already, in "exports" or "migrations", needs nothing.)`
+	}`

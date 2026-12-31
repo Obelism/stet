@@ -23,6 +23,9 @@ export default defineConfig({
 			'virtual:stet/pages': fileURLToPath(
 				new URL('./packages/stet/test/virtual-pages.ts', import.meta.url),
 			),
+			'virtual:stet/build-enhancers': fileURLToPath(
+				new URL('./packages/stet/test/build-enhancers.ts', import.meta.url),
+			),
 			'virtual:stet/waku-adapter': fileURLToPath(
 				new URL('./packages/stet/test/waku-adapter.ts', import.meta.url),
 			),

@@ -43,7 +43,7 @@ export type Fill = {
 	images: boolean
 }
 
-const OBJECTS = [
+export const OBJECTS = [
 	{ name: 'RATE_LIMITER', class_name: 'RateLimiter' },
 	{ name: 'REVALIDATOR', class_name: 'Revalidator' },
 ]
@@ -56,6 +56,23 @@ export const boundClasses = (config: WranglerConfig) =>
 				!script_name && OBJECTS.some((object) => object.class_name === class_name),
 		)
 		.map(({ class_name }) => class_name)
+
+/** The entrypoints whose cache is set, and what goes wrong with it set otherwise. */
+export function cacheEntries(classes: ReadonlySet<string>, isStatic: boolean) {
+	const entries: [string, boolean, string][] = [
+		['default', false, 'the Worker would be cached itself, and onRequest and draft mode skipped'],
+	]
+	for (const [name, why] of [
+		['App', 'cached pages would be rendered for every visit'],
+		['Data', 'data would be loaded from the source for every read'],
+		['Images', 'every image would be transformed again'],
+	] as const) {
+		if (classes.has(name) && (!isStatic || name === 'Images')) {
+			entries.push([name, true, why])
+		}
+	}
+	return entries
+}
 
 /** Whether the config says the class exists, so that Cloudflare creates it. */
 function declared(config: WranglerConfig, name: string) {
@@ -150,19 +167,7 @@ export function fillConfig(config: WranglerConfig, { isStatic, classes, images }
 		config.exports = {}
 		added.push('exports')
 	}
-	const entries: [string, boolean, string][] = [
-		['default', false, 'the Worker would be cached itself, and onRequest and draft mode skipped'],
-	]
-	for (const [name, why] of [
-		['App', 'cached pages would be rendered for every visit'],
-		['Data', 'data would be loaded from the source for every read'],
-		['Images', 'every image would be transformed again'],
-	] as const) {
-		if (classes.has(name) && (!isStatic || name === 'Images')) {
-			entries.push([name, true, why])
-		}
-	}
-	for (const [name, enabled, why] of entries) {
+	for (const [name, enabled, why] of cacheEntries(classes, isStatic)) {
 		const entry = config.exports[name]
 		if (!entry) {
 			config.exports[name] = { type: 'worker', cache: { enabled } }

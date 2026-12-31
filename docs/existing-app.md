@@ -10,8 +10,12 @@ Stet works with one Waku version, `1.0.0-rc.8`, and needs React 19.3.
 
 ```sh
 npm i @obelism/stet waku@1.0.0-rc.8 react@~19.3.1 react-dom@~19.3.1 react-server-dom-webpack@~19.3.1
-npm i -D @cloudflare/vite-plugin vite wrangler
+npm i -D @cloudflare/vite-plugin@^1 vite wrangler
 ```
+
+This page is about version 1 of `@cloudflare/vite-plugin`. Keep the `@^1`: version
+2 reads no `wrangler.jsonc`. It works too, experimentally: see
+[Version 2 of the Cloudflare Vite plugin](#version-2-of-the-cloudflare-vite-plugin-experimental).
 
 In `waku.config.ts`:
 
@@ -258,6 +262,78 @@ As a rule of thumb, counting requests:
 
 A page view is one of these pages, plus its files and images. A data read is one
 `defineData` call with its own arguments in a render.
+
+## Version 2 of the Cloudflare Vite plugin (experimental)
+
+Stet also builds with `@cloudflare/vite-plugin` 2, which reads
+`cloudflare.config.ts` and is deployed with `cf`. It is experimental: Waku itself
+supports only version 1, and Stet changes the order of the build to make it work.
+
+```sh
+npm i -D @cloudflare/vite-plugin@^2.2.3 cf vite
+```
+
+`waku.config.ts` stays `vite: stet()`. A `cloudflare.config.ts` that is enough:
+
+```ts
+import { defineConfig } from 'cf/config'
+
+export default defineConfig({
+	worker: {
+		name: 'my-app',
+		compatibilityDate: '2026-12-17',
+		exports: {
+			RateLimiter: { type: 'durable-object', storage: 'sqlite' },
+			Revalidator: { type: 'durable-object', storage: 'sqlite' },
+		},
+	},
+})
+```
+
+As with version 1, Stet adds the rest and never the two Durable Object lines:
+`nodejs_als`, `assets`, `cache`, the `exports` of `default`, `App`, `Data` and
+`Images`, and in `env` the bindings `ASSETS`, `VERSION`, `DATA_FALLBACK`,
+`RATE_LIMITER` and `REVALIDATOR`. There are no `migrations` in this config: list
+the Durable Objects in `exports`. `cf deploy` creates the KV namespace of
+`DATA_FALLBACK` on the first deploy and reuses it after that. It does not write
+the id into your config.
+
+**Build and deploy.** Add `.cloudflare` to `.gitignore`.
+
+```sh
+npx waku build
+npx cf deploy --prebuilt
+```
+
+Build with `waku build`, and keep `--prebuilt`. Wrangler can't deploy this output.
+`dist/server` and `dist/public` become links into `.cloudflare/output`.
+
+**Preview.** `waku dev` works as before. For the built app, add a `vite.config.ts`,
+which Waku does not read, and run `npx vite preview`:
+
+```ts
+import { cloudflare } from '@cloudflare/vite-plugin'
+
+export default { plugins: [cloudflare({ inspectorPort: false })] }
+```
+
+**Environments.** `CLOUDFLARE_ENV` picks nothing, and `waku build` always has the
+mode `production`. Read a variable of your own instead:
+
+```ts
+export default defineConfig(() => ({
+	worker: { name: process.env.STAGE === 'staging' ? 'my-app-staging' : 'my-app' },
+}))
+```
+
+**What differs.**
+
+- Your own Worker entry is `worker.entrypoint`, or `src/worker.ts` as before.
+- `stet({ devWorkers })` takes Worker configs instead of paths:
+  `{ name, compatibilityDate, entrypoint: './path/to/worker.ts' }`.
+- `npx @obelism/stet config` does not work. After a build,
+  `.cloudflare/output/v1/workers/default/worker.config.json` has what gets
+  deployed.
 
 ## Going back
 

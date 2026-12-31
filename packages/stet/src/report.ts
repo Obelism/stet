@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { exportedClasses, stetOptions, workerFile, workerProblem } from './app-facts.ts'
 import { boundClasses, fillConfig, type WranglerConfig } from './fill-config.ts'
 import { sourcePath } from './paths.ts'
+import { pluginMajor } from './plugin-version.ts'
 
 export const CONFIG_PLUGIN = 'stet:config'
 export type StetConfig = { worker: string | undefined; isStatic: boolean }
@@ -88,6 +89,11 @@ export async function report(root: string, userConfig: object, env: string | und
 	)?.api
 	if (!stet) {
 		throw new Error('waku.config.ts does not set `vite: stet()`.')
+	}
+	if (pluginMajor() === 2) {
+		throw new Error(
+			"`npx @obelism/stet config` reads a Wrangler config, so it does not work with @cloudflare/vite-plugin 2. Run `waku build`: .cloudflare/output/v1/workers/default/worker.config.json has what gets deployed, with what Stet adds, and a config Stet can't work with fails the build.",
+		)
 	}
 	// Not a dependency of the package: an app has it to deploy with
 	const name = 'wrangler'

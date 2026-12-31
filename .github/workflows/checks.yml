@@ -68,6 +68,22 @@ jobs:
       - run: npm ci
       - run: npm run test:create
 
+  # An app on version 2 of the Cloudflare Vite plugin, which the repository does
+  # not use itself. The script pins its versions
+  plugin-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:plugin-v2
+
   # The docs live in Content: those of `develop` against this code. Forks have no
   # token, and skip them
   content:
@@ -92,7 +108,7 @@ jobs:
   # The one required check
   checks:
     if: always()
-    needs: [test, tarball, create, content]
+    needs: [test, tarball, create, plugin-v2, content]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

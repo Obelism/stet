@@ -11,17 +11,25 @@ import { importLine, isWithin } from './paths.ts'
 export const WORKER_MAIN = 'virtual:stet/main'
 const DATA = 'virtual:stet/data'
 const OPTIONS = 'virtual:stet/options'
+const BUILD_ENHANCERS = 'virtual:stet/build-enhancers'
 /** How the adapter of this package names the one it wraps. */
 const WRAPPED_ADAPTER = 'virtual:stet/waku-adapter'
 
-/** `main` is what the Wrangler config names, when it does. */
-export function appPlugin(main: () => string | undefined): Plugin {
+/**
+ * `main` is what the Wrangler config names, when it does. `buildEnhancers` take
+ * the place of Waku's.
+ */
+export function appPlugin(
+	main: () => string | undefined,
+	buildEnhancers?: string[] | undefined,
+): Plugin {
 	let root = ''
 	let source = ''
 	const loaded = new Map<string, string>()
 	const loads = new Map<string, number>()
 
 	const modules: Record<string, () => Promise<string> | string> = {
+		[BUILD_ENHANCERS]: () => `export default ${JSON.stringify(buildEnhancers)}\n`,
 		[DATA]: async () =>
 			(await findDataFiles(source)).map((file) => importLine(source, file)).join(''),
 		[OPTIONS]: () => {

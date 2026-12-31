@@ -14,7 +14,7 @@ const read = (path: string) =>
 export function versions(): Versions {
 	const stet = read('../../stet/package.json')
 	const root = read('../../../package.json')
-	const { '@cloudflare/vite-plugin': plugin, ...peers } = stet.peerDependencies
+	const { '@cloudflare/vite-plugin': _, ...peers } = stet.peerDependencies
 	return {
 		dependencies: {
 			[stet.name]: `^${stet.version}`,
@@ -23,7 +23,8 @@ export function versions(): Versions {
 			'react-server-dom-webpack': peers.react!,
 		},
 		devDependencies: {
-			'@cloudflare/vite-plugin': plugin!,
+			// Not the peer range: new apps are on version 1
+			'@cloudflare/vite-plugin': stet.devDependencies['@cloudflare/vite-plugin']!,
 			'@types/node': root.devDependencies['@types/node']!,
 			'@types/react': stet.devDependencies['@types/react']!,
 			'@types/react-dom': stet.devDependencies['@types/react-dom']!,
