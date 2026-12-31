@@ -1,5 +1,5 @@
 // Creates an app of each setup with the packed packages, then checks, builds and
-// serves it.
+// serves it. Then adopts two existing apps, applying their plans by hand.
 // `TARBALL_KEEP=1` leaves the apps behind.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,6 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { versions } from '../scripts/versions.ts'
+import { find } from '../src/adopt-find.ts'
+import { plan } from '../src/adopt-plan.ts'
+import type { CloudflarePlugin } from '../src/scaffold.ts'
+import { APPS, write } from './fixtures.ts'
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'stet-create-'))
@@ -132,6 +137,56 @@ try {
 		}
 	}
 	console.log('New apps from the packed packages build and render')
+
+	const template = (path: string) => readFileSync(join(repo, 'packages/create-stet', path), 'utf8')
+	for (const { name, app: files, cloudflare } of [
+		{ name: 'on-cloudflare', app: APPS.onCloudflare, cloudflare: undefined },
+		{ name: 'plain-v2', app: APPS.plain, cloudflare: 2 as CloudflarePlugin },
+	]) {
+		const app = join(root, name)
+		await write(app, files())
+		run('git init --quiet && npm install --no-audit --no-fund', app)
+		const { steps } = plan(await find(app), {
+			cloudflare,
+			versions: versions(),
+			templates: {
+				1: template('template/wrangler.jsonc'),
+				2: template('template-cf/cloudflare.config.ts'),
+			},
+		})
+		for (const step of steps) {
+			if (step.type === 'file') {
+				await write(app, { [step.path]: step.after })
+				continue
+			}
+			for (const command of step.commands) {
+				// The version that is being released is not on npm yet
+				const args = command.map((part) =>
+					part.startsWith('@obelism/stet@') ? `file:${stet}` : part,
+				)
+				run(args.map((part) => `'${part}'`).join(' '), app)
+			}
+		}
+		const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')) as {
+			dependencies: Record<string, string>
+		}
+		if (dependencies.waku !== versions()[1].dependencies.waku) {
+			throw new Error(`${name}: waku is ${dependencies.waku}`)
+		}
+		run('npm run build', app)
+		const home: [string, string][] = [['/', 'Home']]
+		if (cloudflare === 2) {
+			run('npx cf deploy --prebuilt --dry-run', app)
+			// The app has no config for `vite preview`
+			await write(app, { 'vite.config.ts': template('template-cf/vite.config.ts') })
+			await renders(app, ['vite', 'preview', '--strictPort'], home)
+		} else {
+			run('npx wrangler deploy --dry-run', app)
+			run('npx @obelism/stet config', app)
+			await renders(app, ['wrangler', 'dev', '--inspector-port', '0'], home)
+		}
+	}
+	console.log('Adopted apps build and render')
 } finally {
 	if (process.env.TARBALL_KEEP) {
 		console.log(`Kept ${root}`)

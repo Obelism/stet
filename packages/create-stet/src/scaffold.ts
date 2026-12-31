@@ -11,7 +11,7 @@ export type Versions = {
 }
 
 export const USAGE =
-	'Usage: npm create @obelism/stet@latest <name> [-- [--static] [--cloudflare 1|2]]. Use . for this folder'
+	'Usage: npm create @obelism/stet@latest <name> [-- [--static] [--cloudflare 1|2]]. Use . for this folder.\nFor an existing Waku app, in its folder: npm create @obelism/stet@latest adopt [-- [--dry-run] [--cloudflare 1|2]]'
 
 /** Why this can't be the name of a Worker, its folder and its package. */
 export function nameError(name: string) {
@@ -25,12 +25,15 @@ export function parseArguments(all: string[]) {
 	const args = all.filter((argument) => argument !== '--')
 	const names: string[] = []
 	let isStatic = false
+	let dryRun = false
 	let cloudflare: CloudflarePlugin | undefined
 	for (let index = 0; index < args.length; index++) {
 		const argument = args[index]!
 		const [flag, inline] = argument.split(/=(.*)/s)
 		if (argument === '--static') {
 			isStatic = true
+		} else if (argument === '--dry-run') {
+			dryRun = true
 		} else if (flag === '--cloudflare') {
 			const value = inline ?? args[++index]
 			if (value !== '1' && value !== '2') {
@@ -43,7 +46,14 @@ export function parseArguments(all: string[]) {
 			names.push(argument)
 		}
 	}
-	return { name: names[0], isStatic, cloudflare }
+	const adopt = names[0] === 'adopt'
+	if (adopt && isStatic) {
+		throw new Error(`--static is for a new app, not for adopt. ${USAGE}`)
+	}
+	if (!adopt && dryRun) {
+		throw new Error(`--dry-run is for adopt. ${USAGE}`)
+	}
+	return { name: names[0], isStatic, cloudflare, ...(adopt && { name: undefined, adopt }) }
 }
 
 /** The package manager that ran this, from the user agent it sets. */
@@ -57,6 +67,11 @@ export function destination(argument: string, cwd: string) {
 	const target = resolve(cwd, argument)
 	const here = argument === '.' || argument === './'
 	const name = here ? basename(target) : argument
+	if (argument === 'adopt') {
+		throw new Error(
+			'"adopt" is the command for an existing app, so no app can be called that. Give another name.',
+		)
+	}
 	const invalid = nameError(name)
 	if (invalid) {
 		throw new Error(here ? `${invalid} It is the name of this folder.` : invalid)

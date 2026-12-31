@@ -4,6 +4,9 @@ This is for a Waku app that runs, or is going to run, on Cloudflare Workers.
 You can add Stet without caching anything, and then turn on one page at a time.
 For a worked example with tests, see [`apps/existing`](../apps/existing).
 
+To see these steps for your own app, run `npm create @obelism/stet@latest adopt` in
+its folder. It shows what has to change, and changes nothing.
+
 Stet works with one Waku version, `1.0.0-rc.8`, and needs React 19.3.
 
 ## 1. Install
