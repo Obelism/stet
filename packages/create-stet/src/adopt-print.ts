@@ -4,7 +4,7 @@ import type { Plan, Step } from './adopt-plan.ts'
 import { redact, type Parse } from './adopt-source.ts'
 
 /** What a terminal would act on, and passwords in addresses. */
-const clean = (line: string) =>
+export const clean = (line: string) =>
 	line.replace(/[^\P{Cc}\t]|[\p{Cf}\p{Zl}\p{Zp}]/gu, '').replace(/\/\/[^/\s@'"]+@/g, '//…@')
 
 type Line = { sign: ' ' | '-' | '+'; old: number; new: number }
@@ -98,7 +98,7 @@ export function diff(step: Extract<Step, { type: 'file' }>, parse: Parse, contex
 	return output
 }
 
-const quote = (argument: string) =>
+export const quote = (argument: string) =>
 	/^[\w@./=:-]+$/.test(argument) ? argument : `'${argument.replaceAll("'", "'\\''")}'`
 
 export const formatReasons = (reasons: string[]) =>
@@ -135,8 +135,5 @@ export function format(plan: Plan, parse: Parse) {
 			block?.split('\n').forEach((line) => print(line, '    '))
 		}
 	}
-	print()
-	print("Nothing was changed. This version only shows the plan, it can't apply it yet.")
-	print('By hand: https://github.com/Obelism/stet/blob/main/docs/existing-app.md')
 	return out.join('\n')
 }

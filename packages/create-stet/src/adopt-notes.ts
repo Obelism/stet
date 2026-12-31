@@ -7,8 +7,11 @@ import { keyOf, parseModule, unwrap, walk, type Node, type Parse } from './adopt
 /** The sources under `srcDir`, by their path in the app. */
 export type Sources = Map<string, string>
 
-/** `text` is one line. `block` is code or names to show under it. */
-export type Note = { text: string; block?: string }
+/**
+ * `text` is one line. `block` is code or names to show under it. `blocks`: the
+ * app does not build until it is done.
+ */
+export type Note = { text: string; block?: string; blocks?: true }
 
 const DOCS = 'https://github.com/Obelism/stet/blob/main/docs/existing-app.md'
 export const docs = (section: string) => `${DOCS}#${section}`
@@ -76,6 +79,7 @@ export function workerNotes(
 		}
 	}
 	notes.push({
+		blocks: true,
 		text: `${file} is your own Worker entry${found.length ? ` (${some(found)})` : ''}. Add \`export * from '@obelism/stet/entry'\` to it, and export a default that keeps stet.fetch: ${docs('3-if-you-have-your-own-worker-handlers')}`,
 	})
 	return { notes, conflicts }
@@ -92,6 +96,7 @@ export function serverNotes(parse: Parse, sources: Sources, srcDir: string) {
 	)
 	if (adapter) {
 		notes.push({
+			blocks: true,
 			text: `${file} imports ${adapter.source.value}. Use waku/adapters/default, which Stet fills in.`,
 		})
 	}

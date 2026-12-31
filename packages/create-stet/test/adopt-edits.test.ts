@@ -14,8 +14,7 @@ import { literal, parseJsonc, parseModule, redact, type Parse } from '../src/ado
 import { find } from '../src/adopt-find.ts'
 import { plan } from '../src/adopt-plan.ts'
 import { changeWakuConfig } from '../src/adopt-waku-config.ts'
-import { adopt } from '../src/adopt.ts'
-import { installed, manifest, plain, snapshot, write, type Files } from './fixtures.ts'
+import { dryRun, installed, manifest, plain, snapshot, write, type Files } from './fixtures.ts'
 
 const parse = parseSync as unknown as Parse
 const templates = fileURLToPath(new URL('..', import.meta.url))
@@ -286,7 +285,7 @@ describe('a Waku config', () => {
 			'build/cf.ts': `${IMPORT}export const cf = [cloudflare()]\n`,
 			...installed(),
 		})
-		const output = await adopt(folder, { versions: versions(), templates })
+		const output = await dryRun(folder, { versions: versions(), templates })
 		expect(output).toContain('build/cf.ts uses @cloudflare/vite-plugin')
 		expect(output).not.toContain('Change waku.config.ts\n')
 	})
@@ -340,7 +339,7 @@ async function run(files: Files, prepare?: () => Promise<unknown>) {
 	await prepare?.()
 	const root = join(folder, 'app')
 	const before = await snapshot(folder)
-	const output = await adopt(root, { versions: versions(), templates })
+	const output = await dryRun(root, { versions: versions(), templates })
 	expect(await snapshot(folder)).toEqual(before)
 	return output
 }

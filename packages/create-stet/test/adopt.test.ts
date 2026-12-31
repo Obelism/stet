@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fillConfig } from '../../stet/src/fill-config.ts'
 import { stet } from '../../stet/src/vite.ts'
 import { versions } from '../scripts/versions.ts'
-import { adopt } from '../src/adopt.ts'
 import { find } from '../src/adopt-find.ts'
 import { plan, satisfies, workerName, type Plan } from '../src/adopt-plan.ts'
 import { literal, parseJsonc, type Parse } from '../src/adopt-source.ts'
 import { destination, parseArguments, type CloudflarePlugin } from '../src/scaffold.ts'
 import {
+	dryRun,
 	installed,
 	manifest,
 	onCloudflare,
@@ -40,7 +40,7 @@ async function run(
 	const root = join(folder, app)
 	const before = await snapshot(folder)
 	try {
-		const output = await adopt(root, { cloudflare, versions: versions(), templates })
+		const output = await dryRun(root, { cloudflare, versions: versions(), templates })
 		const found = await find(root)
 		let result: Plan | undefined
 		if (!output.includes('already uses Stet')) {

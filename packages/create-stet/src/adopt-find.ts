@@ -69,7 +69,7 @@ const read = (path: string) =>
 	)
 
 /** Whether the file, or a folder of the app it is in, is a symbolic link. */
-async function isLinked(root: string, path: string) {
+export async function isLinked(root: string, path: string) {
 	const parts = path.split('/')
 	for (let index = 0; index < parts.length; index++) {
 		const stats = await lstat(join(root, ...parts.slice(0, index + 1))).catch(() => undefined)

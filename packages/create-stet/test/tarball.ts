@@ -1,18 +1,17 @@
 // Creates an app of each setup with the packed packages, then checks, builds and
-// serves it. Then adopts two existing apps, applying their plans by hand.
+// serves it. Then adopts existing apps with `adopt --yes`, and undoes two.
 // `TARBALL_KEEP=1` leaves the apps behind.
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { versions } from '../scripts/versions.ts'
-import { find } from '../src/adopt-find.ts'
-import { plan } from '../src/adopt-plan.ts'
-import type { CloudflarePlugin } from '../src/scaffold.ts'
-import { APPS, write } from './fixtures.ts'
+import { APPS, manifest, write } from './fixtures.ts'
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'stet-create-'))
@@ -28,6 +27,47 @@ const freePort = () =>
 			server.close(() => resolve(port))
 		})
 	})
+
+/** As `run`, but leaves this process free to serve the registry. */
+const runAsync = (command: string, cwd: string) =>
+	new Promise<string>((resolve, reject) => {
+		console.log(`$ ${command}`)
+		const child = spawn('bash', ['-ec', command], { cwd, stdio: ['ignore', 'pipe', 'inherit'] })
+		let output = ''
+		child.stdout.on('data', (chunk: Buffer) => {
+			output += chunk
+			process.stdout.write(chunk)
+		})
+		child.on('close', (code) =>
+			code ? reject(new Error(`${command} exited with ${code}`)) : resolve(output),
+		)
+	})
+
+/** The `@obelism` packages of npm, with the packed Stet as its only one. */
+async function registry(tarball: string) {
+	const stet = JSON.parse(readFileSync(join(repo, 'packages/stet/package.json'), 'utf8')) as {
+		name: string
+		version: string
+	}
+	const integrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`
+	const server = createHttpServer((request, response) => {
+		const url = `http://${request.headers.host}`
+		if (request.url === '/stet.tgz') {
+			response.end(readFileSync(tarball))
+			return
+		}
+		response.setHeader('content-type', 'application/json')
+		response.end(
+			JSON.stringify({
+				name: stet.name,
+				'dist-tags': { latest: stet.version },
+				versions: { [stet.version]: { ...stet, dist: { tarball: `${url}/stet.tgz`, integrity } } },
+			}),
+		)
+	})
+	await new Promise<void>((resolve) => server.listen(0, resolve))
+	return server
+}
 
 // A cached catch-all at the root matches every path, the build's own request too
 const CATCH_ALL = {
@@ -139,43 +179,61 @@ try {
 	console.log('New apps from the packed packages build and render')
 
 	const template = (path: string) => readFileSync(join(repo, 'packages/create-stet', path), 'utf8')
-	for (const { name, app: files, cloudflare } of [
-		{ name: 'on-cloudflare', app: APPS.onCloudflare, cloudflare: undefined },
-		{ name: 'plain-v2', app: APPS.plain, cloudflare: 2 as CloudflarePlugin },
+	const npm = await registry(stet)
+	const { port } = npm.address() as { port: number }
+	const git = 'git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false'
+	const older = () => ({
+		...APPS.plain(),
+		'package.json': manifest().replace('"waku": "1.0.0-rc.8"', '"waku": "1.0.0-rc.7"'),
+	})
+	for (const { name, files, flags, undo } of [
+		{ name: 'on-cloudflare', files: APPS.onCloudflare, flags: '', undo: true },
+		{ name: 'plain-v2', files: APPS.plain, flags: '--cloudflare 2', undo: false },
+		{ name: 'on-rc7', files: older, flags: '', undo: true },
 	]) {
 		const app = join(root, name)
-		await write(app, files())
-		run('git init --quiet && npm install --no-audit --no-fund', app)
-		const { steps } = plan(await find(app), {
-			cloudflare,
-			versions: versions(),
-			templates: {
-				1: template('template/wrangler.jsonc'),
-				2: template('template-cf/cloudflare.config.ts'),
-			},
+		await write(app, {
+			...files(),
+			'.gitignore': 'node_modules\ndist\n.wrangler\n',
+			// The version that is being released is not on npm yet
+			'.npmrc': `@obelism:registry=http://localhost:${port}/\n`,
 		})
-		for (const step of steps) {
-			if (step.type === 'file') {
-				await write(app, { [step.path]: step.after })
-				continue
+		run(
+			`git init --quiet && npm install --no-audit --no-fund && git add -A && ${git} commit --quiet -m app`,
+			app,
+		)
+		const command = `npm exec --yes --package=${tarball('obelism-create-stet-')}`
+		const status = () => execFileSync('git', ['status', '--porcelain'], { cwd: app }).toString()
+		// Without `--`, npm takes the flags for itself
+		for (const [flag, expected] of [
+			['--dry-run', 'Nothing was changed. By hand'],
+			['--yes', 'no terminal to ask on'],
+		]) {
+			const output = await runAsync(`${command} create-stet adopt ${flag} </dev/null`, app)
+			if (!output.includes(expected!) || status()) {
+				throw new Error(`${name}: ${flag} without -- did not leave the app alone`)
 			}
-			for (const command of step.commands) {
-				// The version that is being released is not on npm yet
-				const args = command.map((part) =>
-					part.startsWith('@obelism/stet@') ? `file:${stet}` : part,
-				)
-				run(args.map((part) => `'${part}'`).join(' '), app)
-			}
+		}
+		// Flags that would change the install inside, if it got them
+		const output = await runAsync(
+			`${command} --no-save --no-package-lock --ignore-scripts -- create-stet adopt --yes ${flags}`,
+			app,
+		)
+		if (!status().includes('package-lock.json')) {
+			throw new Error(`${name}: the install did not write the lockfile`)
 		}
 		const { dependencies } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>
 		}
+		const installed = JSON.parse(
+			readFileSync(join(app, 'node_modules/@obelism/stet/package.json'), 'utf8'),
+		) as { version: string }
 		if (dependencies.waku !== versions()[1].dependencies.waku) {
 			throw new Error(`${name}: waku is ${dependencies.waku}`)
 		}
-		run('npm run build', app)
+		console.log(`${name}: Stet ${installed.version}, built by adopt`)
 		const home: [string, string][] = [['/', 'Home']]
-		if (cloudflare === 2) {
+		if (flags) {
 			run('npx cf deploy --prebuilt --dry-run', app)
 			// The app has no config for `vite preview`
 			await write(app, { 'vite.config.ts': template('template-cf/vite.config.ts') })
@@ -185,8 +243,19 @@ try {
 			run('npx @obelism/stet config', app)
 			await renders(app, ['wrangler', 'dev', '--inspector-port', '0'], home)
 		}
+		if (!undo) {
+			continue
+		}
+		const lines = output.split('To undo, in this folder:\n')[1]!.split('\n\n')[0]!
+		await runAsync(lines, app)
+		const left = execFileSync('git', ['status', '--porcelain'], { cwd: app, encoding: 'utf8' })
+		if (left) {
+			throw new Error(`${name}: undoing left\n${left}`)
+		}
+		run('npm run build', app)
 	}
-	console.log('Adopted apps build and render')
+	npm.close()
+	console.log('Adopted apps build and render, and can be undone')
 } finally {
 	if (process.env.TARBALL_KEEP) {
 		console.log(`Kept ${root}`)

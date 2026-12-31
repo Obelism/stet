@@ -11,7 +11,7 @@ export type Versions = {
 }
 
 export const USAGE =
-	'Usage: npm create @obelism/stet@latest <name> [-- [--static] [--cloudflare 1|2]]. Use . for this folder.\nFor an existing Waku app, in its folder: npm create @obelism/stet@latest adopt [-- [--dry-run] [--cloudflare 1|2]]'
+	'Usage: npm create @obelism/stet@latest <name> [-- [--static] [--cloudflare 1|2]]. Use . for this folder.\nFor an existing Waku app, in its folder: npm create @obelism/stet@latest adopt [-- [--dry-run] [--yes] [--cloudflare 1|2]]'
 
 /** Why this can't be the name of a Worker, its folder and its package. */
 export function nameError(name: string) {
@@ -26,6 +26,7 @@ export function parseArguments(all: string[]) {
 	const names: string[] = []
 	let isStatic = false
 	let dryRun = false
+	let yes = false
 	let cloudflare: CloudflarePlugin | undefined
 	for (let index = 0; index < args.length; index++) {
 		const argument = args[index]!
@@ -34,6 +35,8 @@ export function parseArguments(all: string[]) {
 			isStatic = true
 		} else if (argument === '--dry-run') {
 			dryRun = true
+		} else if (argument === '--yes') {
+			yes = true
 		} else if (flag === '--cloudflare') {
 			const value = inline ?? args[++index]
 			if (value !== '1' && value !== '2') {
@@ -50,10 +53,15 @@ export function parseArguments(all: string[]) {
 	if (adopt && isStatic) {
 		throw new Error(`--static is for a new app, not for adopt. ${USAGE}`)
 	}
-	if (!adopt && dryRun) {
-		throw new Error(`--dry-run is for adopt. ${USAGE}`)
+	if (!adopt && (dryRun || yes)) {
+		throw new Error(`${dryRun ? '--dry-run' : '--yes'} is for adopt. ${USAGE}`)
 	}
-	return { name: names[0], isStatic, cloudflare, ...(adopt && { name: undefined, adopt }) }
+	return {
+		name: names[0],
+		isStatic,
+		cloudflare,
+		...(adopt && { name: undefined, adopt, dryRun, yes }),
+	}
 }
 
 /** The package manager that ran this, from the user agent it sets. */

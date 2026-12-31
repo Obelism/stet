@@ -3,6 +3,7 @@ import { mkdir, lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { adopt } from '../src/adopt.ts'
 
 export type Files = Record<string, string>
 
@@ -126,6 +127,24 @@ export default defineConfig({
 })
 
 export const APPS = { plain, onCloudflare }
+
+export function recorder() {
+	const out: string[] = []
+	const err: string[] = []
+	return {
+		log: (text: string) => void out.push(text),
+		error: (text: string) => void err.push(text),
+		text: () => out.join('\n'),
+		errors: () => err.join('\n'),
+	}
+}
+
+/** What `adopt --dry-run` prints. */
+export async function dryRun(root: string, options: Omit<Parameters<typeof adopt>[1], 'output'>) {
+	const output = recorder()
+	await adopt(root, { ...options, dryRun: true, output })
+	return output.text()
+}
 
 /** Every file with its content and time of change. */
 export async function snapshot(folder: string) {
