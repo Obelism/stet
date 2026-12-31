@@ -11,6 +11,8 @@ export const DATA_STATE_HEADER = 'X-Data-State'
 export const DATA_TAGS_HEADER = 'X-Data-Tags'
 /** Something of this data was removed within the settle window. */
 export const DATA_REMOVED_HEADER = 'X-Data-Removed'
+/** The revalidator could not say whether the data may be old. */
+export const DATA_UNKNOWN_HEADER = 'X-Data-Unknown'
 /** On every answer of App and Data. A 5xx without it: the entrypoint never ran. */
 export const RAN_HEADER = 'X-Entrypoint-Ran'
 

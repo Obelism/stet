@@ -233,10 +233,10 @@ moment. Field details and a source that can not resize are in
 
 ## Revalidation
 
-About a second after the first tag the `Revalidator` invalidates data, waits, and
-purges pages, once, for up to 100 tags with 2 calls. The next flush starts at
-least 10 seconds after the last one did, so a burst of publishes shares its
-calls. Changes that did not fit in the 100 go out right after,
+Expect a few seconds from `revalidateTags` to a new page. About a second after
+the first tag the `Revalidator` invalidates data, waits, and purges pages, once,
+for up to 100 tags with 2 calls. The next flush starts at least 10 seconds after
+the last one did, so a burst of publishes shares its calls. Changes that did not fit in the 100 go out right after,
 as far as the budget allows. Above 500 due tags it
 invalidates and purges everything, which keeps stale data to fall back on. A
 failed call keeps the tags and backs off.
@@ -385,7 +385,8 @@ after its first change, or 10 seconds after the last flush, and then every 10
 seconds as far as the budget allows. Set `settle` above the longest the source
 has been seen to waver. During that time a shown page reloads its data every 15
 seconds, and renders about once a second.
-When the `Revalidator` can not be reached, everything counts as settling.
+When the `Revalidator` can not be reached, data is cached for at most 10 seconds
+and pages for 5, without `stale-while-revalidate`.
 With `debugDataReads` (`src/stet.ts`), such a page has an `X-Data-Reads`
 header: for each data it read, the state, the start of the ETag and the cache
 status.
@@ -475,7 +476,8 @@ What stays is protection against work that was already running:
   purge. So is one that read such a result, or whose render started before the
   purge was over.
 - For 30 seconds after a `hardPurge`, its pages are cached for 1 second too.
-- When the `Revalidator` can not be reached, both are cached as while settling.
+- When the `Revalidator` can not be reached, data is cached for at most 10
+  seconds and pages for 5.
 - `hardPurge` and the doubt about one `null` work as above.
 
 Work that was running at the change and takes over 30 seconds is not recognised.

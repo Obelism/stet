@@ -5,6 +5,7 @@ import {
 	DATA_REMOVED_HEADER,
 	DATA_STATE_HEADER,
 	DATA_TAGS_HEADER,
+	DATA_UNKNOWN_HEADER,
 	env,
 	RAN_HEADER,
 	type DataProps,
@@ -26,6 +27,7 @@ import { fittingTags } from './tags.ts'
 
 // Of a result that is likely wrong: a fallback, or a suspect one
 const SHORT_MAX_AGE = 15
+const UNKNOWN_MAX_AGE = 10
 const REWRITE_AFTER_MS = 86_400_000
 const KV_MIN_TTL = 60
 // Before a second load is asked whether something is really gone
@@ -138,13 +140,15 @@ const headersFor = (
 	state: 'fresh' | 'settling' | 'fallback',
 	/** Just removed: nothing is kept for when the source fails. */
 	removed: boolean,
+	unknown?: boolean,
 ) => ({
 	'Content-Type': 'application/json',
-	'Cache-Control': `public, max-age=${state === 'fresh' ? definition.maxAge : Math.min(definition.maxAge, SHORT_MAX_AGE)}, stale-if-error=${removed ? 0 : definition.staleIfError}`,
+	'Cache-Control': `public, max-age=${state === 'fresh' ? definition.maxAge : Math.min(definition.maxAge, unknown ? UNKNOWN_MAX_AGE : SHORT_MAX_AGE)}, stale-if-error=${removed ? 0 : definition.staleIfError}`,
 	...(removed && { [DATA_REMOVED_HEADER]: '1' }),
+	...(unknown && { [DATA_UNKNOWN_HEADER]: '1' }),
 	// A 304 only updates `Cache-Control`, so each state needs an ETag of its own,
-	// as does a fresh one that says it was removed
-	ETag: `"${state}-${removed && state === 'fresh' ? 'removed-' : ''}${etag.slice(1)}`,
+	// as does a fresh one that says it was removed. A 304 can't drop the unknown mark
+	ETag: `"${state}-${unknown ? 'unknown-' : ''}${removed && state === 'fresh' ? 'removed-' : ''}${etag.slice(1)}`,
 	[RAN_HEADER]: '1',
 	[DATA_STATE_HEADER]: state,
 	// Cache-Tag is stripped from hits, the caller needs the tags
@@ -207,7 +211,13 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 					const { answer, window } = there
 					console.warn({ message: 'one empty answer not believed', data: name })
 					const state = window ? 'settling' : 'fallback'
-					const headers = headersFor(definition, answer, state, !!window?.resetAt)
+					const headers = headersFor(
+						definition,
+						answer,
+						state,
+						!!window?.resetAt,
+						window?.unavailable,
+					)
 					return matchesEtag(ifNoneMatch, headers.ETag)
 						? new Response(null, { status: 304, headers })
 						: new Response(answer.body, { headers })
@@ -276,6 +286,7 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 			answer,
 			suspect || outdated ? 'settling' : 'fresh',
 			outdated || !!window?.resetAt,
+			window?.unavailable,
 		)
 		if (outdated) {
 			return new Response(answer.body, { headers: { ...headers, 'Cache-Control': 'no-store' } })

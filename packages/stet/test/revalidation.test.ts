@@ -528,6 +528,12 @@ describe('the minimum settle window', () => {
 	})
 })
 
+describe('`settle`', () => {
+	it.each([Number.NaN, Infinity, -1, '30', null, undefined])('refuses %o', (seconds) => {
+		expect(() => setSettle(seconds as number)).toThrow('`settle` has to be a number of seconds')
+	})
+})
+
 describe('a flush delayed past the settle window', () => {
 	// Change at 0, no budget until 100s, window 30s. A render that read old data
 	// before the purge and finishes after it must still be short-lived

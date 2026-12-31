@@ -276,6 +276,18 @@ describe('what a removal leaves', () => {
 		)
 	})
 
+	it('marks data read while the revalidator can not be reached, under its own ETag', async () => {
+		const settling = await load()
+		lost = true
+		const unknown = await load()
+		expect(unknown.headers.get('X-Data-State')).toBe('settling')
+		expect(unknown.headers.get('X-Data-Unknown')).toBe('1')
+		// With the 5 seconds of a page, 15 in all
+		expect(unknown.headers.get('Cache-Control')).toContain('max-age=10,')
+		expect(unknown.headers.get('ETag')).toMatch(/^"settling-unknown-/)
+		expect(settling.headers.get('X-Data-Unknown')).toBeNull()
+	})
+
 	it('purges, and throws, when the removal can not be recorded', async () => {
 		const purged = vi.fn()
 		exports.Data = exports.App = () => ({ purge: purged })
@@ -464,7 +476,7 @@ describe('a consistent source', () => {
 
 	it('counts everything as under way when the revalidator can not be reached', async () => {
 		lost = true
-		expect(await cached()).toEqual(['settling', 'public, max-age=15, stale-if-error=604800'])
+		expect(await cached()).toEqual(['settling', 'public, max-age=10, stale-if-error=604800'])
 	})
 
 	it('keeps nothing of a load under way during a removal', async () => {

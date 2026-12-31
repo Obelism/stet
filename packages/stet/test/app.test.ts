@@ -50,7 +50,7 @@ beforeEach(() => {
 })
 
 const tagged =
-	(patch: { settling?: boolean; degraded?: boolean } = {}) =>
+	(patch: { settling?: boolean; degraded?: boolean; unknown?: boolean } = {}) =>
 	() => {
 		const current = collector.getStore()!
 		current.tags.add('product:tee')
@@ -206,7 +206,7 @@ describe('App', () => {
 	})
 
 	it('says what a page was built from, only when it may be old', async () => {
-		const read = (patch: { settling?: boolean }) => () => {
+		const read = (patch: { settling?: boolean; unknown?: boolean }) => () => {
 			const current = collector.getStore()!
 			current.tags.add('product:tee')
 			current.reads.push('product fresh "abc HIT')
@@ -245,11 +245,20 @@ describe('App', () => {
 		expect(asked).not.toHaveBeenCalled()
 	})
 
+	it('is cached for 5 seconds when data was read without the revalidator', async () => {
+		render = tagged({ unknown: true })
+		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toBe(
+			'public, max-age=5, stale-if-error=86400',
+		)
+		asked.mockResolvedValue({ changedAt: Date.now(), resetAt: 0 })
+		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toContain('max-age=1,')
+	})
+
 	it('caches briefly when the revalidator can not be reached', async () => {
 		render = tagged()
 		asked.mockRejectedValue(new Error('lost'))
-		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).not.toContain(
-			'stale-while-revalidate',
+		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toBe(
+			'public, max-age=5, stale-if-error=86400',
 		)
 		expect(logged).toHaveBeenCalledWith(
 			expect.objectContaining({ message: 'revalidator unavailable, treated as settling' }),
@@ -400,7 +409,7 @@ describe('pages of a consistent source', () => {
 
 	it('are kept briefly when the revalidator can not be reached', async () => {
 		lost = true
-		expect(await policy()).toBe(SHORT)
+		expect(await policy()).toBe('public, max-age=5, stale-if-error=86400')
 	})
 
 	it('are kept briefly on an answer of an older object', async () => {

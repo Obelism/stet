@@ -431,11 +431,12 @@ describe('`purgeBudget`', () => {
 	it('needs room for one flush', () => {
 		expect(create(1)).toThrow('`purgeBudget.capacity` has to be at least 2')
 		expect(create(Number.NaN)).toThrow('at least 2')
+		expect(create(Infinity)).toThrow('at least 2')
 		expect(create(2)).not.toThrow()
 	})
 
 	it('needs a bucket that refills', () => {
-		for (const refillPerMinute of [0, -1, Number.NaN]) {
+		for (const refillPerMinute of [0, -1, Number.NaN, Infinity]) {
 			expect(create(2, refillPerMinute)).toThrow('`purgeBudget.refillPerMinute` has to be above 0')
 		}
 		expect(create(2, 0.5)).not.toThrow()

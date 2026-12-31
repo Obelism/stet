@@ -5,6 +5,8 @@ export type Collector = {
 	tags: Set<string>
 	degraded: boolean
 	settling: boolean
+	/** Data was read without the revalidator. */
+	unknown: boolean
 	removed: boolean
 	renderError: boolean
 	noStore: boolean
@@ -20,6 +22,7 @@ export const createCollector = (): Collector => ({
 	tags: new Set(),
 	degraded: false,
 	settling: false,
+	unknown: false,
 	removed: false,
 	renderError: false,
 	noStore: false,

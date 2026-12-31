@@ -76,6 +76,25 @@ describe('createWebhook tags', () => {
 	})
 })
 
+describe('createWebhook without a secret', () => {
+	it.each(['', undefined])('refuses a signed request and says why: %o', async (secret) => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const hook = createWebhook({
+			secret: () => secret as string,
+			header: 'X-Signature',
+			tags: () => ['a'],
+		})
+		const response = await hook(signed('{}'))
+		expect(response.status).toBe(401)
+		expect(await response.text()).toBe('Invalid signature')
+		expect(logged).toHaveBeenCalledWith({
+			message: 'webhook refused: its secret is not set or empty',
+		})
+		expect(enqueue).not.toHaveBeenCalled()
+		logged.mockRestore()
+	})
+})
+
 describe('createWebhook refusals', () => {
 	const refused = async (body: string, tags: () => string[]) => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
