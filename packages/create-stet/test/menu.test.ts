@@ -56,9 +56,13 @@ describe('the menu', () => {
 		restored()
 	})
 
-	it('is aborted by Ctrl+C', async () => {
+	it.each([
+		['Ctrl+C', '\x03'],
+		['Ctrl+D', '\x04'],
+		['Escape', '\x1b'],
+	])('is aborted by %s', async (_, key) => {
 		const { press, restored } = open()
-		await expect(press(DOWN, '\x03')).resolves.toBeUndefined()
+		await expect(press(DOWN, key)).resolves.toBeUndefined()
 		restored()
 	})
 

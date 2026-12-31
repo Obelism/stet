@@ -32,7 +32,7 @@ try {
 	const app = destination(name, process.cwd())
 	let { cloudflare } = options
 	if (!cloudflare && process.stdin.isTTY && process.stdout.isTTY) {
-		// Nobody should answer a question and then get this
+		// Before the question, so that nobody answers it for nothing
 		await assertEmpty(app.target, app.name)
 		cloudflare = await select('Which Cloudflare setup?', SETUPS, process.stdin, process.stdout)
 		if (!cloudflare) {
@@ -47,6 +47,10 @@ try {
 	})
 	console.log(nextSteps(app.name, packageManager(process.env.npm_config_user_agent), app.here))
 } catch (error) {
+	// Ctrl+C or Ctrl+D at the name
+	if (error instanceof Error && error.name === 'AbortError') {
+		process.exit(130)
+	}
 	console.error(error instanceof Error ? error.message : error)
 	process.exit(1)
 }

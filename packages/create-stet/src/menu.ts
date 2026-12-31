@@ -42,7 +42,7 @@ export function select<Value>(
 			process.kill(process.pid, signal)
 		}
 		const onKey = (_: unknown, key?: Key) => {
-			if (key?.ctrl && key.name === 'c') {
+			if (key?.name === 'escape' || (key?.ctrl && (key.name === 'c' || key.name === 'd'))) {
 				finish()
 			} else if (key?.name === 'return' || key?.name === 'enter') {
 				finish(choices[selected]!.value)
