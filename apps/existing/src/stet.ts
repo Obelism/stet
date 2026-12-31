@@ -5,7 +5,13 @@ const cached = ['/', '/about', '/contact', '/token', '/stamp', '/members', '/off
 
 export default defineStet({
 	pages: {
-		'/[...slugs]': { maxAge: 300, swr: 600, match: (path) => cached.includes(path) },
+		'/[...slugs]': {
+			maxAge: 300,
+			swr: 600,
+			searchParams: ['sort'],
+			match: (path) => cached.includes(path),
+		},
+		'/shelf/[item]': { maxAge: 300, swr: 600 },
 	},
 	bypass: { cookies: ['session', 'draft'], accept: ['text/markdown'] },
 })

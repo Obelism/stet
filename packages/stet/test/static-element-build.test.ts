@@ -40,7 +40,7 @@ async function build(render: 'static' | 'dynamic') {
 	})
 }
 
-describe('data in a layout, in a real Waku build', () => {
+describe("Waku's static element warning: data in a layout, in a real build", () => {
 	it('fails the build when the layout is static', { timeout: 180_000 }, async () => {
 		const { failed, output } = await build('static')
 		expect(output).toContain('cannot be called in the static element "slot/layout:/"')

@@ -40,7 +40,8 @@ const pageUrls = (entries: { entrypoint: string; url: string }[]) =>
 
 const shown = (body: string) => Number(/text (\d+) of/.exec(body)?.[1])
 
-describe('1. only the listed public paths are stored', () => {
+// Titles name what of Waku they rely on, for the summary of `test:waku`
+describe("1. only the listed public paths are stored, despite Waku's own `Cache-Control`", () => {
 	const app = running()
 
 	it('serves every path, and stores the listed ones only', async () => {
@@ -337,7 +338,7 @@ describe('6. the app builds without a login', () => {
 	})
 })
 
-describe('7. a navigation to a missing or moved page is not stored as a good one', () => {
+describe("7. Waku's `INTENT`: a navigation to a missing or moved page is not stored as good", () => {
 	const app = running()
 
 	before(() => {
@@ -420,5 +421,87 @@ describe('8. an answer the app says is private is not stored', () => {
 				assert.equal(second.status, format === 'HTML' ? status : 200, label)
 			}
 		}
+	})
+})
+
+describe("9. Waku's render error log line: a page with a render error is not stored", () => {
+	const app = running()
+	const storedBody = async (url: string) =>
+		pages((await app.state()).stored).find((entry) => entry.url === ORIGIN + url)?.body
+
+	for (const { format, url } of FORMATS) {
+		it(`${format}: of a component that throws`, async () => {
+			const path = url('/about')
+			app.cms.broken.add('/about')
+			for (let visit = 0; visit < 2; visit++) {
+				const page = await app.send(path)
+				assert.equal(page.status, 200)
+				assert.ok(page.body.includes(app.cms.text('/about')))
+				assert.equal(page.headers.get('cf-cache-status'), 'BYPASS')
+				assert.equal(page.headers.get('cache-control'), 'private, no-store')
+			}
+			app.cms.broken.clear()
+			await app.forgetData()
+			assert.equal((await app.send(path)).headers.get('cf-cache-status'), 'MISS')
+			const good = await storedBody(path)
+			assert.ok(good)
+
+			// A refresh with a render error keeps what was there
+			app.cms.broken.add('/about')
+			await app.forgetData()
+			await app.age('App', 400)
+			const { asked } = app.cms
+			await app.send(path)
+			await app.idle()
+			assert.ok(app.cms.asked > asked, 'it was not rendered again')
+			assert.equal(await storedBody(path), good)
+			app.cms.broken.clear()
+			await app.forgetData()
+		})
+	}
+})
+
+describe("10. Waku's `query`: a page gets the search params its policy lists", () => {
+	const app = running()
+
+	it('as HTML and as a navigation payload, each stored of its own', async () => {
+		for (const sort of ['price', 'name']) {
+			const search = `sort=${sort}`
+			for (const path of [
+				`/about?${search}`,
+				`${rsc('/about')}?query=${encodeURIComponent(search)}`,
+			]) {
+				for (const expected of ['MISS', 'HIT']) {
+					const page = await app.send(path)
+					assert.equal(page.headers.get('cf-cache-status'), expected, path)
+					assert.ok(page.body.includes(`sorted by ${sort}`), path)
+				}
+			}
+		}
+	})
+})
+
+describe("11. Waku's route precedence: a policy covers only what its page renders", () => {
+	const app = running()
+
+	it('of overlapping routes', async () => {
+		const routes = {
+			'/shelf/lamp': 'One item of the shelf',
+			'/shelf/sale': 'The sale shelf',
+			'/shelf/box-large': 'A box of the shelf',
+			'/shelf/lamp/shade': 'Deeper in the shelf',
+		}
+		for (const [path, text] of Object.entries(routes)) {
+			for (const { url } of FORMATS) {
+				for (let visit = 0; visit < 2; visit++) {
+					const page = await app.send(url(path))
+					assert.ok(page.body.includes(text), url(path))
+				}
+			}
+		}
+		assert.deepEqual(
+			pageUrls((await app.state()).ever),
+			FORMATS.map(({ url }) => ORIGIN + url('/shelf/lamp')).sort(),
+		)
 	})
 })
