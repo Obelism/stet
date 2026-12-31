@@ -13,7 +13,7 @@
 		"deploy": "waku build && wrangler deploy"
 	},
 	"dependencies": {
-		"@obelism/stet": "0.2.1",
+		"@obelism/stet": "0.3.0",
 		"react": "~19.3.1",
 		"react-dom": "~19.3.1",
 		"react-server-dom-webpack": "~19.3.1",
