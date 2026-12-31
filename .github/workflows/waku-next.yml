@@ -25,12 +25,14 @@ jobs:
         with:
           persist-credentials: false
       # Unreleased code runs here. In a container it can't reach the runner, whose
-      # token could write to the cache that the other workflows restore
+      # token could write to the cache that the other workflows restore. There,
+      # `localhost` is IPv6 for the server of Waku's static build only
       - env:
           WAKU: ${{ matrix.waku }}
         run: |
           docker run --rm \
             -v "$PWD:/repo:ro" -w /repo \
             -v "$GITHUB_STEP_SUMMARY:/summary" -e GITHUB_STEP_SUMMARY=/summary \
+            -e NODE_OPTIONS=--dns-result-order=ipv4first \
             -e WAKU "node:$(cat .nvmrc)" \
             sh -c 'git config --global safe.directory /repo && npm run test:waku -- "$WAKU"'
