@@ -135,6 +135,21 @@ function register(definition: DataDefinition) {
 	return module.file
 }
 
+const warnedUntagged = new WeakSet<DataDefinition>()
+
+/** An answer without a tag can't be revalidated, so what appears later stays missing. */
+function warnUntagged(definition: DataDefinition, result: unknown) {
+	const empty = Array.isArray(result) && !result.length
+	const { name, maxAge } = definition
+	if ((result != null && !empty) || maxAge <= 0 || isStatic || warnedUntagged.has(definition)) {
+		return
+	}
+	warnedUntagged.add(definition)
+	console.warn(
+		`Data "${name}" answered ${empty ? 'an empty list' : result} with no tags. Deployed, that answer is cached for its maxAge of ${maxAge} seconds and revalidateTags can't refresh it, so what is added later stays missing. Give such an answer a tag from the arguments of load, the second argument of tags`,
+	)
+}
+
 const requestMemo = cache(() => new Map<string, Promise<unknown>>())
 
 /** Runs `load` in this isolate, with arguments and result as the cache would pass them. */
@@ -253,8 +268,8 @@ export function defineData<Args, Result>(
 			try {
 				const { input, result } = await loadDirect(definition, serialized)
 				// The build renders static pages, whose tags nothing reads
-				if (isDev()) {
-					fittingTags(definition.tags(result, input))
+				if (isDev() && !fittingTags(definition.tags(result, input)).length) {
+					warnUntagged(definition, result)
 				}
 				return result as Result
 			} catch (error) {

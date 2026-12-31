@@ -7,6 +7,7 @@ import { markStarted, setStatic } from './define-data.ts'
 import {
 	entrypoints,
 	env,
+	isDev,
 	isUncachedRuntime,
 	neverRan,
 	RAN_HEADER,
@@ -25,7 +26,12 @@ import {
 	type ImageOptions,
 } from './image-route.ts'
 import { IMAGE_PATH } from './image-shared.ts'
-import { decidePageHeaders, isMarkedPrivate, withoutVaryOnEtags } from './page-headers.ts'
+import {
+	decidePageHeaders,
+	isMarkedPrivate,
+	whyNotCached,
+	withoutVaryOnEtags,
+} from './page-headers.ts'
 import { PurgeableEntrypoint } from './purge.ts'
 import { setPurgeBudget, settling as settlingOf, setSettle, suspectPage } from './revalidator.ts'
 import { watchRenderErrors } from './render-errors.ts'
@@ -43,6 +49,16 @@ export type { GatewayResult, StetOptions } from './define-stet.ts'
 export type { ImageOptions, ImageSource } from './image-route.ts'
 export { RateLimiter } from './rate-limiter.ts'
 export { Revalidator } from './revalidator.ts'
+
+type Page = NonNullable<ReturnType<typeof toPageRequest>>
+
+const isPayloadRequest = (request: Request) => new URL(request.url).pathname.startsWith('/RSC/')
+
+/** What a log line says of a page: never its query. */
+const logFields = ({ path, request }: Page) => ({
+	path,
+	...(isPayloadRequest(request) && { payload: true }),
+})
 
 type Waku = { fetch: (request: Request, env?: unknown) => Response | Promise<Response> }
 
@@ -107,14 +123,25 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				if (!ifNoneMatch) {
 					throw error
 				}
-				console.error({ message: 'page refresh failed', error: String(error) })
+				console.error({
+					message: 'page refresh failed',
+					...logFields(page),
+					reason: 'render threw',
+					error: String(error),
+				})
 				return keepCached()
 			}
 			if (ifNoneMatch && (current.renderError || response.status >= 500)) {
+				// Without the error: Waku has logged what it caught
+				console.error({
+					message: 'page refresh failed',
+					...logFields(page),
+					reason: current.renderError ? 'render error' : `status ${response.status}`,
+				})
 				return keepCached()
 			}
 			if (ifNoneMatch && current.noStore) {
-				console.info({ message: 'page refresh refused by noStore()' })
+				console.info({ message: 'page refresh refused by noStore()', ...logFields(page) })
 				return keepCached({ [REFUSED_HEADER]: '1' })
 			}
 
@@ -125,7 +152,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			headers.set(RAN_HEADER, '1')
 			// A 200 that the adapter saw nothing of may hide a `notFound`
 			const intent = current.intent ?? (response.status === 200 ? 'unresolved' : 'none')
-			const isPayload = new URL(request.url).pathname.startsWith('/RSC/')
+			const isPayload = isPayloadRequest(request)
 			const tags = [...current.tags]
 			// Asked after the render, so a change during it is seen
 			// Also asked for a degraded render, which may be built from what was just removed
@@ -150,16 +177,21 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				cacheFor: current.cacheFor,
 			}
 			const decided = decidePageHeaders(outcome, page.policy)
-			const cacheable = 'Cloudflare-CDN-Cache-Control' in decided
-			if (!cacheable) {
-				const { tags: _, ...reasons } = outcome
-				// Nothing is wrong when the app asked for it
-				const intended =
-					(current.noStore || outcome.markedPrivate) &&
-					'Cloudflare-CDN-Cache-Control' in
-						decidePageHeaders({ ...outcome, noStore: false, markedPrivate: false }, page.policy)
-				const log = intended ? console.info : console.warn
-				log({ message: 'page not cached', ...reasons, tags: tags.length })
+			const why = whyNotCached(outcome)
+			if (why) {
+				const log = why.expected ? console.info : console.warn
+				log({
+					message: 'page not cached',
+					...logFields(page),
+					reason: why.reason,
+					status: outcome.status,
+					tags: tags.length,
+					degraded: current.degraded,
+					settling,
+					unknown,
+					removed,
+					cacheFor: current.cacheFor,
+				})
 			}
 			for (const [name, value] of Object.entries(decided)) {
 				headers.set(name, value)
@@ -178,7 +210,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			) {
 				headers.set('X-Data-Reads', current.reads.join(', '))
 			}
-			if (cacheable) {
+			if (!why) {
 				// A 304 only updates `Cache-Control`: another lifetime or other tags
 				// need an ETag of their own
 				const stored = [decided['Cloudflare-CDN-Cache-Control'], ...[...tags].sort()].join()
@@ -194,12 +226,17 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 	}
 
 	/** `undefined` when the App entrypoint did not run or broke. */
-	async function cached(request: Request, original: Request) {
+	async function cached(page: Page, original: Request) {
+		const { request } = page
 		const props = { version: env.VERSION.id, host: new URL(request.url).host }
 		try {
 			const response = await entrypoints.App({ props }).fetch(request)
 			if (neverRan(response)) {
-				console.warn({ message: 'page entrypoint did not run', status: response.status })
+				console.warn({
+					message: 'page entrypoint did not run',
+					...logFields(page),
+					status: response.status,
+				})
 				await response.body?.cancel()
 				return
 			}
@@ -214,10 +251,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			const visible = new Response(response.body, response)
 			visible.headers.delete(RAN_HEADER)
 			// Cloudflare compresses no response without a type
-			if (
-				new URL(request.url).pathname.startsWith('/RSC/') &&
-				!visible.headers.has('Content-Type')
-			) {
+			if (isPayloadRequest(request) && !visible.headers.has('Content-Type')) {
 				visible.headers.set('Content-Type', 'text/x-component')
 			}
 			// Only a page that can be cached has one
@@ -235,7 +269,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			}
 			return visible
 		} catch (error) {
-			console.warn({ message: 'page entrypoint failed', error: String(error) })
+			console.warn({ message: 'page entrypoint failed', ...logFields(page), error: String(error) })
 		}
 	}
 
@@ -269,6 +303,39 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		}
 	}
 
+	const warned = new Set<string>()
+
+	/** `waku dev` has no cache, so it says what would keep a page out of one. */
+	async function devRender(page: Page) {
+		// With a collector the adapter removes Waku's own `Cache-Control`
+		const response = await collector.run(createCollector(), async () =>
+			waku.fetch(page.request, env),
+		)
+		// Only what the headers tell: the rest is known once all is rendered
+		const why = whyNotCached({
+			status: 200,
+			hasSetCookie: response.headers.has('Set-Cookie'),
+			markedPrivate: isMarkedPrivate(response.headers),
+			renderError: false,
+			versionMatches: true,
+			tags: [],
+			degraded: false,
+		})
+		if (why && !warned.has(page.path)) {
+			warned.add(page.path)
+			console.warn({
+				message: 'page would not be cached when deployed',
+				...logFields(page),
+				reason: why.reason,
+			})
+		}
+		const visible = new Response(response.body, response)
+		if (!visible.headers.has('Cache-Control')) {
+			visible.headers.set('Cache-Control', 'private, no-store')
+		}
+		return visible
+	}
+
 	async function route(request: Request) {
 		// The build asks for its static files by a path a catch-all page matches too
 		if (env.WAKU_INTERNAL_BUILD_TOKEN) {
@@ -277,12 +344,15 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		const page = toPageRequest(request, pages)
 		if (isUncachedRuntime()) {
 			// Rebuilt without a cache too, so a page reads what it would when deployed
-			return waku.fetch(page && !shouldBypass?.(request) ? page.request : request, env)
+			if (!page || shouldBypass?.(request)) {
+				return waku.fetch(request, env)
+			}
+			return isDev() ? devRender(page) : waku.fetch(page.request, env)
 		}
 		if (shouldBypass?.(request)) {
 			return (await liveFile(request)) ?? waku.fetch(request, env)
 		}
-		const response = page ? await cached(page.request, request) : await staticFile(request)
+		const response = page ? await cached(page, request) : await staticFile(request)
 		return response ?? waku.fetch(request, env)
 	}
 

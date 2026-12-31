@@ -342,7 +342,7 @@ export function hasPolicy(request: Request, pages: PageRoute[]) {
 export function toPageRequest(
 	request: Request,
 	pages: PageRoute[],
-): { request: Request; policy: PagePolicy } | null {
+): { request: Request; path: string; policy: PagePolicy } | null {
 	if (request.method !== 'GET' && request.method !== 'HEAD') {
 		return null
 	}
@@ -383,5 +383,5 @@ export function toPageRequest(
 	}
 	// Following a redirect of the page would cache its target under this address
 	const init: RequestInit = { method: request.method, headers, redirect: 'manual' }
-	return { request: new Request(target, init), policy }
+	return { request: new Request(target, init), path, policy }
 }

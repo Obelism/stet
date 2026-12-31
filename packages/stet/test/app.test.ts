@@ -132,7 +132,11 @@ describe('App', () => {
 		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
 		expect(response.headers.get('ETag')).toBeNull()
 		expect(info).toHaveBeenCalledWith(
-			expect.objectContaining({ message: 'page not cached', markedPrivate: true }),
+			expect.objectContaining({
+				message: 'page not cached',
+				path: '/a',
+				reason: 'private or no-store set by the app',
+			}),
 		)
 		info.mockRestore()
 	})
@@ -263,6 +267,125 @@ describe('App', () => {
 		expect(logged).toHaveBeenCalledWith(
 			expect.objectContaining({ message: 'revalidator unavailable, treated as settling' }),
 		)
+	})
+})
+
+describe('the log', () => {
+	const request = (url: string, headers: Record<string, string> = {}) => {
+		const app = new App(undefined as never, undefined as never)
+		Object.assign(app, { ctx: { props: { version: 'v', host: 'h' } }, env: {} })
+		return app.fetch(new Request(url, { headers }))
+	}
+	// Not restored: the render error watch sits on top of `logged`
+	const spies = () => ({
+		info: vi.spyOn(console, 'info').mockImplementation(() => {}),
+		warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
+		error: logged,
+	})
+	beforeEach(() => {
+		Object.values(spies()).forEach((spy) => spy.mockClear())
+	})
+
+	it.each<['info' | 'warn', string, () => Response]>([
+		['warn', 'Set-Cookie', () => new Response('x', { headers: { 'Set-Cookie': 'a=secret' } })],
+		['warn', 'render error', failing],
+		['warn', 'status 500', page('secret', 500)],
+		[
+			'warn',
+			'too many or invalid tags',
+			() => {
+				collector.getStore()!.tags.add('not a tag')
+				return new Response('x')
+			},
+		],
+		['info', 'status 307', page('x', 307)],
+	])('says at %s level that %s keeps a page out', async (level, reason, broken) => {
+		const log = spies()
+		render = broken
+		await request('https://h/a?token=secret')
+		expect(log[level]).toHaveBeenCalledWith(
+			expect.objectContaining({ message: 'page not cached', path: '/a', reason }),
+		)
+		expect(log[level === 'info' ? 'warn' : 'info']).not.toHaveBeenCalled()
+		const lines = [...log.info.mock.calls, ...log.warn.mock.calls]
+		expect(JSON.stringify(lines)).not.toContain('secret')
+	})
+
+	it('says that another version rendered, as expected', async () => {
+		const log = spies()
+		env.VERSION = { id: 'next' }
+		render = page('x')
+		await request('https://h/a')
+		env.VERSION = { id: 'v' }
+		expect(log.info).toHaveBeenCalledWith(
+			expect.objectContaining({ reason: 'another deployment version' }),
+		)
+		expect(log.warn).not.toHaveBeenCalled()
+	})
+
+	it('names a payload by the path of its page', async () => {
+		const log = spies()
+		render = () => {
+			collector.getStore()!.intent = 307
+			return new Response('payload')
+		}
+		await request('https://h/RSC/R/a.txt?query=token%3Dsecret')
+		expect(log.info).toHaveBeenCalledWith(
+			expect.objectContaining({ path: '/a', payload: true, reason: 'status 307' }),
+		)
+		expect(JSON.stringify(log.info.mock.calls)).not.toContain('secret')
+	})
+
+	it('says nothing of a page that is cached', async () => {
+		const log = spies()
+		render = page('x')
+		await request('https://h/a')
+		expect([...log.info.mock.calls, ...log.warn.mock.calls, ...log.error.mock.calls]).toEqual([])
+	})
+
+	it.each<[string, () => Response, object]>([
+		['a render error', failing, { reason: 'render error' }],
+		['a 500', page('secret', 500), { reason: 'status 500' }],
+		[
+			'a crash',
+			() => {
+				throw new Error('boom')
+			},
+			{ reason: 'render threw', error: 'Error: boom' },
+		],
+	])('logs one line for a refresh that ends in %s', async (_, broken, fields) => {
+		const log = spies()
+		render = broken
+		await request('https://h/a?token=secret', { 'If-None-Match': '"old"' })
+		const ours = log.error.mock.calls.filter(([first]) => typeof first === 'object')
+		expect(ours).toEqual([[{ message: 'page refresh failed', path: '/a', ...fields }]])
+		expect(log.warn).not.toHaveBeenCalled()
+	})
+
+	it('names the page of a refused refresh', async () => {
+		const log = spies()
+		render = () => {
+			collector.getStore()!.noStore = true
+			return new Response('x')
+		}
+		await request('https://h/a', { 'If-None-Match': '"old"' })
+		expect(log.info).toHaveBeenCalledWith({
+			message: 'page refresh refused by noStore()',
+			path: '/a',
+		})
+	})
+
+	it.each<[string, () => Promise<Response>]>([
+		['page entrypoint did not run', async () => new Response(null, { status: 500 })],
+		['page entrypoint failed', () => Promise.reject(new Error('lost'))],
+	])('names the page when %s', async (message, fetch) => {
+		const log = spies()
+		render = page('x')
+		Object.assign(entrypoints, { App: () => ({ fetch }) })
+		const worker = createWorker({ waku, pages }).handler
+		await worker.fetch(new Request('https://h/a?token=secret'), {}, {} as ExecutionContext)
+		expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ message, path: '/a' }))
+		expect(JSON.stringify(log.warn.mock.calls)).not.toContain('secret')
 	})
 })
 
