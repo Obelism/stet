@@ -2,13 +2,16 @@
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
+import { select, SETUPS } from './menu.ts'
 import {
+	assertEmpty,
 	destination,
 	nextSteps,
 	packageManager,
 	parseArguments,
 	scaffold,
 	USAGE,
+	type CloudflarePlugin,
 	type Versions,
 } from './scaffold.ts'
 
@@ -25,15 +28,29 @@ try {
 	}
 	const versions = JSON.parse(
 		await readFile(new URL('./versions.json', import.meta.url), 'utf8'),
-	) as Versions
+	) as Record<CloudflarePlugin, Versions>
 	const app = destination(name, process.cwd())
+	let { cloudflare } = options
+	if (!cloudflare && process.stdin.isTTY && process.stdout.isTTY) {
+		// Before the question, so that nobody answers it for nothing
+		await assertEmpty(app.target, app.name)
+		cloudflare = await select('Which Cloudflare setup?', SETUPS, process.stdin, process.stdout)
+		if (!cloudflare) {
+			process.exit(130)
+		}
+	}
 	await scaffold(app.target, app.name, {
 		isStatic: options.isStatic,
+		cloudflare: cloudflare ?? 1,
 		versions,
 		templates: fileURLToPath(new URL('..', import.meta.url)),
 	})
 	console.log(nextSteps(app.name, packageManager(process.env.npm_config_user_agent), app.here))
 } catch (error) {
+	// Ctrl+C or Ctrl+D at the name
+	if (error instanceof Error && error.name === 'AbortError') {
+		process.exit(130)
+	}
 	console.error(error instanceof Error ? error.message : error)
 	process.exit(1)
 }

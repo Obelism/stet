@@ -1,0 +1,14 @@
+{
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "waku dev",
+		"build": "waku build",
+		"preview": "waku build && vite preview",
+		"deploy": "waku build && cf deploy --prebuilt",
+		"typecheck": "cf workers types && waku router typegen && tsc --noEmit"
+	},
+	"allowScripts": {
+		"workerd": true
+	}
+}

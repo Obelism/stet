@@ -293,9 +293,9 @@ dev server, run `npm run build -w @obelism/stet`.
 
 `npm run test:tarball` packs the package and follows "By hand" of Getting
 started with it, in a temporary folder. `npm run test:create` creates an app and a
-static one from the packed packages, then checks, builds and serves them.
-`npm run test:plugin-v2` does that for an app on `@cloudflare/vite-plugin` 2,
-which no app here uses.
+static one of each Cloudflare setup from the packed packages, then checks, builds
+and serves them. `npm run test:plugin-v2` tests the build of an app on
+`@cloudflare/vite-plugin` 2 in depth, which no app here uses.
 
 Local: put `ADMIN_TOKEN` and `WEBHOOK_SECRET` in `apps/example/.dev.vars`, then
 `npm run dev -w stet-example`. The source runs inside the same dev server.

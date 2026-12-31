@@ -17,9 +17,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { PLUGIN_V2 } from '../../create-stet/scripts/versions.ts'
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
-const CF = '1.4.0'
+const { '@cloudflare/vite-plugin': PLUGIN, cf: CF } = PLUGIN_V2
 const VITE = '8.4.6'
 const WRANGLER = '4.177.0'
 const WAKU_CONFIG = (vite: string) => `import { stet } from '@obelism/stet/vite'
@@ -134,7 +135,7 @@ export const getConfig = async () => ({ render: 'static' }) as const
 /** Two apps in one workspace, one on each version, with `hoisted` at the root. */
 function workspace(hoisted: 1 | 2, tarball: string) {
 	const folder = join(root, `workspace-${hoisted}`)
-	const plugin = { 1: '1.72.4', 2: '2.2.3' }
+	const plugin = { 1: '1.72.4', 2: PLUGIN }
 	const own = hoisted === 1 ? 2 : 1
 	const manifest = (name: string, version: 1 | 2) =>
 		JSON.stringify({
@@ -293,7 +294,7 @@ try {
 				waku: '1.0.0-rc.8',
 			},
 			devDependencies: {
-				'@cloudflare/vite-plugin': '2.2.3',
+				'@cloudflare/vite-plugin': PLUGIN,
 				cf: CF,
 				vite: VITE,
 			},

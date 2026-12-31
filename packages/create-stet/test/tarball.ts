@@ -1,4 +1,5 @@
-// Creates an app with the packed packages, then checks, builds and serves it.
+// Creates an app of each setup with the packed packages, then checks, builds and
+// serves it.
 // `TARBALL_KEEP=1` leaves the apps behind.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -43,17 +44,17 @@ export const getConfig = async () => ({ render: 'dynamic' }) as const
 const BUILT_AHEAD = ['index.html', 'about/index.html', 'RSC/R/_root.txt', 'RSC/R/about.txt']
 
 // Nothing is cached locally, so this shows that pages render, not that they are
-async function renders(app: string, pages: [path: string, text: string][]) {
+async function renders(app: string, command: string[], pages: [path: string, text: string][]) {
 	const port = await freePort()
-	const server = spawn(
-		'npx',
-		['wrangler', 'dev', '--port', String(port), '--inspector-port', '0'],
-		{ cwd: app, detached: true, stdio: 'inherit' },
-	)
+	const server = spawn('npx', [...command, '--port', String(port)], {
+		cwd: app,
+		detached: true,
+		stdio: 'inherit',
+	})
 	try {
 		for (const [path, text] of pages) {
 			for (let tries = 0; ; tries++) {
-				const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+				const response = await fetch(`http://localhost:${port}${path}`, {
 					signal: AbortSignal.timeout(30_000),
 				}).catch(() => null)
 				if (response) {
@@ -83,21 +84,23 @@ try {
 		)
 	const stet = tarball('obelism-stet-')
 
-	for (const [name, flag, pages] of [
-		[
-			'my-app',
-			'',
-			[
-				['/', 'It works'],
-				['/cached', 'Read at 2'],
-				['/about', 'About'],
-				['/anything', 'Any other page'],
-			],
-		],
-		['my-site', '--static', [['/', 'It works']]],
-	] satisfies [string, string, [string, string][]][]) {
+	const page: [string, string] = ['/', 'It works']
+	const cached: [string, string] = ['/cached', 'Read at 2']
+	for (const { name, flags, pages, catchAll } of [
+		{
+			name: 'my-app',
+			flags: '',
+			catchAll: true,
+			pages: [page, cached, ['/about', 'About'], ['/anything', 'Any other page']],
+		},
+		{ name: 'my-site', flags: '--static', pages: [page] },
+		{ name: 'my-cf-app', flags: '--cloudflare 2', pages: [page, cached] },
+		{ name: 'my-cf-site', flags: '--static --cloudflare 2', pages: [page] },
+	] satisfies { name: string; flags: string; catchAll?: true; pages: [string, string][] }[]) {
+		const cf = flags.includes('--cloudflare 2')
+		// Without a terminal to ask on, also when this runs in one
 		run(
-			`npm exec --yes --package=${tarball('obelism-create-stet-')} -- create-stet ${name} ${flag}`,
+			`npm exec --yes --package=${tarball('obelism-create-stet-')} -- create-stet ${name} ${flags} </dev/null`,
 			root,
 		)
 		const app = join(root, name)
@@ -106,7 +109,6 @@ try {
 		// The version that is being released is not on npm yet
 		writeFileSync(manifest, content.replace(/("@obelism\/stet": )"[^"]+"/, `$1"file:${stet}"`))
 		run('npm install --no-audit --no-fund', app)
-		const catchAll = !flag
 		if (catchAll) {
 			for (const [file, code] of Object.entries(CATCH_ALL)) {
 				writeFileSync(join(app, 'src/pages', file), code)
@@ -120,9 +122,14 @@ try {
 		if (missing.length) {
 			throw new Error(`${name}: the build left out ${missing.join(', ')}`)
 		}
-		run('npx wrangler deploy --dry-run', app)
-		run('npx @obelism/stet config', app)
-		await renders(app, pages)
+		if (cf) {
+			run('npx cf deploy --prebuilt --dry-run', app)
+			await renders(app, ['vite', 'preview', '--strictPort'], pages)
+		} else {
+			run('npx wrangler deploy --dry-run', app)
+			run('npx @obelism/stet config', app)
+			await renders(app, ['wrangler', 'dev', '--inspector-port', '0'], pages)
+		}
 	}
 	console.log('New apps from the packed packages build and render')
 } finally {
