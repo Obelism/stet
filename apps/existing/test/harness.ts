@@ -46,6 +46,7 @@ function createCms() {
 		down: false,
 		delayMs: 0,
 		gone: new Set<string>(),
+		broken: new Set<string>(),
 		moved: new Map<string, string>(),
 		text: (path: string) => `text ${cms.versions.get(path) ?? 1} of ${path}`,
 		async answer(url: URL) {
@@ -56,7 +57,8 @@ function createCms() {
 			}
 			const body = url.searchParams.has('draft') ? `draft of ${path}` : cms.text(path)
 			const [gone, movedTo] = [cms.gone.has(path), cms.moved.get(path)]
-			return Response.json({ title: `Page ${path}`, body, gone, movedTo })
+			const broken = cms.broken.has(path)
+			return Response.json({ title: `Page ${path}`, body, gone, movedTo, broken })
 		},
 	}
 	return cms

@@ -1,6 +1,12 @@
 import { defineData } from '@obelism/stet'
 
-export type Content = { title: string; body: string; gone?: boolean; movedTo?: '/' }
+export type Content = {
+	title: string
+	body: string
+	gone?: boolean
+	movedTo?: '/'
+	broken?: boolean
+}
 
 const CMS = 'https://cms.example'
 const TIME_LIMIT_MS = 1000

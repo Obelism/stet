@@ -23,6 +23,34 @@ npm run test:tarball # when the package or Getting started changes
 The end to end tests run against deployed Workers in your own Cloudflare
 account. A pull request doesn't need them.
 
+## Upgrading Waku
+
+Stet pins one version of Waku, as it relies on parts of it that are not public.
+The `Waku next` workflow runs the checks every week against the newest release
+and Waku's `main` branch, and blocks nothing. To run them yourself, in a copy of
+the repository:
+
+```sh
+npm run test:waku -- latest # or `main`, or a version
+```
+
+The copy gets none of your environment's tokens, but the new code runs as you.
+
+To upgrade, change every mention of the old version (`git grep -F 1.0.0-rc`), in
+the docs in Content too, then run everything under "Before a pull request" and
+`npm run test:plugin-v2`: `test:waku` does not run that one, which builds with
+version 2 of the Cloudflare Vite plugin.
+
+Then check by hand what no test would notice, in Waku's changes:
+
+- A new or changed convention for files in `pages/`. `routes.ts` and
+  `static-check.ts` copy Waku's rules, and only part of the route order is tried
+  in a build.
+- A new `Cache-Control` on a page render that has to stay. `adapter.ts` removes
+  what Waku's render functions set.
+- A render error or a `notFound` that is reported in a new place as well as the
+  old one.
+
 ## Docs
 
 The text of https://stet.obelism.studio is in Obelism Content, not in this

@@ -522,8 +522,9 @@ itself, uncached and under the same rate limit.
   only visible through Waku internals: a log line, and what the router passes to
   the render, which Stet reads with its own adapter in place of
   `waku/adapters/cloudflare`. A payload that a middleware answers without a
-  render is therefore not cached. Waku is pinned and tests cover both. Check them
-  on every upgrade.
+  render is therefore not cached. Waku is pinned, and builds of real apps test
+  these, the static element warning, the search params and the route order. See
+  [Upgrading Waku](CONTRIBUTING.md#upgrading-waku).
 - A cached page does not get unlisted search params on the server, unless the
   request skips the cache. The browser keeps them. A client component that renders them hydrates differently.
 
