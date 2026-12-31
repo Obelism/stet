@@ -27,7 +27,7 @@ jobs:
       # Unreleased code runs here. In a container it can't reach the runner, whose
       # token could write to the cache that the other workflows restore
       - env:
-          WAKU: }
+          WAKU: ${{ matrix.waku }}
         run: |
           docker run --rm \
             -v "$PWD:/repo:ro" -w /repo \
