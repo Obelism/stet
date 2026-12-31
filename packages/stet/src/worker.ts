@@ -307,33 +307,17 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 
 	/** `waku dev` has no cache, so it says what would keep a page out of one. */
 	async function devRender(page: Page) {
-		// With a collector the adapter removes Waku's own `Cache-Control`
-		const response = await collector.run(createCollector(), async () =>
-			waku.fetch(page.request, env),
-		)
-		// Only what the headers tell: the rest is known once all is rendered
-		const why = whyNotCached({
-			status: 200,
-			hasSetCookie: response.headers.has('Set-Cookie'),
-			markedPrivate: isMarkedPrivate(response.headers),
-			renderError: false,
-			versionMatches: true,
-			tags: [],
-			degraded: false,
-		})
-		if (why && !warned.has(page.path)) {
+		const response = await waku.fetch(page.request, env)
+		const redirect = response.status >= 300 && response.status < 400
+		if (response.headers.has('Set-Cookie') && !redirect && !warned.has(page.path)) {
 			warned.add(page.path)
 			console.warn({
 				message: 'page would not be cached when deployed',
 				...logFields(page),
-				reason: why.reason,
+				reason: 'Set-Cookie',
 			})
 		}
-		const visible = new Response(response.body, response)
-		if (!visible.headers.has('Cache-Control')) {
-			visible.headers.set('Cache-Control', 'private, no-store')
-		}
-		return visible
+		return response
 	}
 
 	async function route(request: Request) {

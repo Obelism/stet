@@ -520,7 +520,7 @@ need a look:
 | Message                                             | What it means                                                                | What to do                                                 |
 | --------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `page not cached` (warn)                            | Every visit renders this page. `reason` says why, see below.                 | Fix what `reason` names.                                   |
-| `page would not be cached when deployed` (dev)      | A page with a policy sets a cookie, or says `private` or `no-store`.         | Remove it, or remove the policy.                           |
+| `page would not be cached when deployed` (dev)      | A page with a policy sets a cookie.                                          | Set it in `onRequest`, or remove the policy.               |
 | `page refresh failed`                               | Visitors keep the old page. After a render error, Waku's line has the error. | Fix the error of that `path`.                              |
 | `page entrypoint did not run`, `... failed`         | The page was rendered without the page cache.                                | Nothing just after a deploy. Look into it when it goes on. |
 | `Data "..." answered ... with no tags` (dev)        | A `null` or empty answer can't be revalidated before its `maxAge`.           | Give it a tag from the arguments of `load`.                |
@@ -538,15 +538,16 @@ need a look:
 
 The `reason` of `page not cached`, several separated by commas:
 
-| `reason`                             | Level | Meaning                                                                |
-| ------------------------------------ | ----- | ---------------------------------------------------------------------- |
-| `Set-Cookie`                         | warn  | The page or middleware sets a cookie. Set it in `onRequest`.           |
-| `render error`                       | warn  | A component threw. Waku's line has the error.                          |
-| `too many or invalid tags`           | warn  | The tags of all its data don't fit `Cache-Tag`. See [Limits](#limits). |
-| `status ...`                         | warn  | Not a 200 or 404. A redirect is `info`.                                |
-| `private or no-store set by the app` | info  | The app's own `Cache-Control`.                                         |
-| `noStore()`                          | info  | The render called it.                                                  |
-| `another deployment version`         | info  | A rollout is under way.                                                |
+| `reason`                             | Level | Meaning                                                                 |
+| ------------------------------------ | ----- | ----------------------------------------------------------------------- |
+| `Set-Cookie`                         | warn  | The page or middleware sets a cookie. Set it in `onRequest`.            |
+| `render error`                       | warn  | A component threw. Waku's line has the error.                           |
+| `too many or invalid tags`           | warn  | The tags of all its data don't fit `Cache-Tag`. See [Limits](#limits).  |
+| `status ...`                         | warn  | Not a 200 or 404. A redirect is `info`.                                 |
+| `unknown outcome of a navigation`    | warn  | Stet can't tell a page from a redirect or a 404 here. Please report it. |
+| `private or no-store set by the app` | info  | The app's own `Cache-Control`.                                          |
+| `noStore()`                          | info  | The render called it.                                                   |
+| `another deployment version`         | info  | A rollout is under way.                                                 |
 
 ## Not built
 

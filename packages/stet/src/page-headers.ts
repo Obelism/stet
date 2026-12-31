@@ -33,9 +33,11 @@ export function whyNotCached(outcome: RenderOutcome) {
 	const { status, tags } = outcome
 	const redirect = typeof status === 'number' && status >= 300 && status < 400
 	const checks: [applies: unknown, reason: string, expected: boolean][] = [
-		[status !== 200 && status !== 404, `status ${status}`, redirect],
+		[status === 'unresolved', 'unknown outcome of a navigation', false],
+		[typeof status === 'number' && status !== 200 && status !== 404, `status ${status}`, redirect],
 		[outcome.hasSetCookie, 'Set-Cookie', false],
-		[outcome.markedPrivate, 'private or no-store set by the app', true],
+		// Waku marks its redirects itself
+		[outcome.markedPrivate && !redirect, 'private or no-store set by the app', true],
 		[outcome.renderError, 'render error', false],
 		[outcome.noStore, 'noStore()', true],
 		[!outcome.versionMatches, 'another deployment version', true],

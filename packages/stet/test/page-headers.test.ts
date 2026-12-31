@@ -136,10 +136,11 @@ describe('isMarkedPrivate', () => {
 describe('whyNotCached', () => {
 	it.each<[Partial<RenderOutcome>, string, boolean]>([
 		[{ status: 500 }, 'status 500', false],
-		[{ status: 'unresolved' }, 'status unresolved', false],
+		[{ status: 'unresolved' }, 'unknown outcome of a navigation', false],
 		[{ status: 307 }, 'status 307', true],
 		[{ hasSetCookie: true }, 'Set-Cookie', false],
 		[{ markedPrivate: true }, 'private or no-store set by the app', true],
+		[{ status: 307, markedPrivate: true }, 'status 307', true],
 		[{ renderError: true }, 'render error', false],
 		[{ noStore: true }, 'noStore()', true],
 		[{ versionMatches: false }, 'another deployment version', true],
