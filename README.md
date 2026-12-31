@@ -334,7 +334,8 @@ change under an alternating source and the KV copy. For them, copy
 `e2e/.env.example` to `e2e/.env`. They redeploy the last build of the app, so do
 not edit while they run, and need `agent-browser`.
 
-An app needs `stet()` in `waku.config.ts` and the Durable Object lines in
+With version 1 of `@cloudflare/vite-plugin`, which the apps here use, an app
+needs `stet()` in `waku.config.ts` and the Durable Object lines in
 `wrangler.jsonc`. `fill-config.ts` adds the rest when it builds.
 
 `cloudflare-plugin.ts` picks `cloudflare-v1.ts` or `cloudflare-v2.ts` by the

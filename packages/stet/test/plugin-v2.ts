@@ -1,7 +1,7 @@
 // Creates an app on `@cloudflare/vite-plugin` 2 with the packed package, then
 // builds, serves and dry-run deploys it, without Cloudflare credentials.
 // `TARBALL_KEEP=1` leaves the app behind.
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import {
 	existsSync,
 	mkdirSync,
@@ -9,6 +9,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs'
 import { createServer } from 'node:net'
@@ -18,6 +19,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
+const CF = '1.4.0'
+const VITE = '8.4.6'
+const WRANGLER = '4.177.0'
+const WAKU_CONFIG = (vite: string) => `import { stet } from '@obelism/stet/vite'
+import { defineConfig } from 'waku/config'
+
+export default defineConfig({ vite: ${vite} })
+`
 const root = mkdtempSync(join(tmpdir(), 'stet-plugin-v2-'))
 const app = join(root, 'app')
 const output = join(app, '.cloudflare/output/v1/workers/default')
@@ -42,11 +51,161 @@ const freePort = () =>
 			server.close(() => resolve(port))
 		})
 	})
-const write = (files: Record<string, string>) => {
+const write = (files: Record<string, string>, folder = app) => {
 	for (const [file, code] of Object.entries(files)) {
-		mkdirSync(dirname(join(app, file)), { recursive: true })
-		writeFileSync(join(app, file), code)
+		mkdirSync(dirname(join(folder, file)), { recursive: true })
+		writeFileSync(join(folder, file), code)
 	}
+}
+
+/** Runs a command that has to fail, and returns what it said. */
+function fails(command: string, message: string) {
+	console.log(`$ ${command}`)
+	const { status, stdout, stderr } = spawnSync('bash', ['-c', command], {
+		cwd: app,
+		env,
+		encoding: 'utf8',
+		timeout: 120_000,
+	})
+	const said = stdout + stderr
+	assert(status !== 0 && said.includes(message), `No failure with "${message}":\n${said}`)
+	console.log(`failed, with "${message}"`)
+}
+
+function nothingToDeploy() {
+	assert(!existsSync(join(output, 'worker.config.json')), 'worker.config.json is still there')
+	fails('npx cf deploy --prebuilt --dry-run', 'worker.config.json')
+}
+
+/** Stops a build during its static step, as Ctrl+C does. */
+async function interrupted() {
+	write({
+		'src/pages/slow.tsx': `export default async function Slow() {
+	await new Promise((resolve) => setTimeout(resolve, 60_000))
+	return <h1>Slow</h1>
+}
+
+export const getConfig = async () => ({ render: 'static' }) as const
+`,
+	})
+	console.log('$ npx waku build, then SIGINT')
+	const build = spawn(join(app, 'node_modules/.bin/waku'), ['build'], {
+		cwd: app,
+		env,
+		detached: true,
+		stdio: 'inherit',
+	})
+	const closed = new Promise<NodeJS.Signals | number>((resolve) =>
+		build.once('close', (code, signal) => resolve(signal ?? code!)),
+	)
+	let token: string | undefined
+	try {
+		for (let tries = 0; !token; tries++) {
+			assert(tries < 600 && build.exitCode === null, 'The static build did not start')
+			await sleep(200)
+			try {
+				const config = JSON.parse(readFileSync(join(output, 'worker.config.json'), 'utf8')) as {
+					env?: Record<string, { value?: string }>
+				}
+				token = config.env?.WAKU_INTERNAL_BUILD_TOKEN?.value
+			} catch {
+				// Not written yet
+			}
+		}
+		// Until the page is being rendered
+		await sleep(1000)
+	} finally {
+		process.kill(-build.pid!, 'SIGINT')
+	}
+	const end = await closed
+	// Miniflare's exit hook turns the signal into its exit code
+	assert(end === 'SIGINT' || end === 130, `The build ended with ${end}, not by SIGINT`)
+	for (const file of readdirSync(join(app, '.cloudflare'), { recursive: true, encoding: 'utf8' })) {
+		const path = join(app, '.cloudflare', file)
+		assert(
+			!statSync(path).isFile() || !readFileSync(path).includes(token),
+			`The build token is in .cloudflare/${file}`,
+		)
+	}
+	nothingToDeploy()
+	rmSync(join(app, 'src/pages/slow.tsx'))
+}
+
+/** Two apps in one workspace, one on each version, with `hoisted` at the root. */
+function workspace(hoisted: 1 | 2, tarball: string) {
+	const folder = join(root, `workspace-${hoisted}`)
+	const plugin = { 1: '1.72.4', 2: '2.2.3' }
+	const own = hoisted === 1 ? 2 : 1
+	const manifest = (name: string, version: 1 | 2) =>
+		JSON.stringify({
+			name,
+			private: true,
+			type: 'module',
+			devDependencies: {
+				'@cloudflare/vite-plugin': plugin[version],
+				...(version === 1 ? { wrangler: WRANGLER } : { cf: CF }),
+			},
+		})
+	write(
+		{
+			'package.json': JSON.stringify({
+				name: 'workspace',
+				private: true,
+				workspaces: ['v1', 'v2'],
+				dependencies: {
+					'@obelism/stet': `file:${tarball}`,
+					react: '19.3.1',
+					'react-dom': '19.3.1',
+					'react-server-dom-webpack': '19.3.1',
+					waku: '1.0.0-rc.8',
+				},
+				devDependencies: {
+					'@cloudflare/vite-plugin': plugin[hoisted],
+					...(hoisted === 1 ? { wrangler: WRANGLER } : { cf: CF }),
+					vite: VITE,
+				},
+				allowScripts: { esbuild: true, workerd: true },
+			}),
+			'v1/package.json': manifest('app-v1', 1),
+			'v2/package.json': manifest('app-v2', 2),
+			'v1/waku.config.ts': WAKU_CONFIG('stet()'),
+			// Static: nothing that version 1 would miss in it, were it read with that
+			'v2/waku.config.ts': WAKU_CONFIG('stet({ static: true })'),
+			'v1/wrangler.jsonc': JSON.stringify({
+				name: 'app-v1',
+				compatibility_date: '2026-12-17',
+				exports: {
+					RateLimiter: { type: 'durable-object', storage: 'sqlite' },
+					Revalidator: { type: 'durable-object', storage: 'sqlite' },
+				},
+			}),
+			'v2/cloudflare.config.ts': `export default {
+	worker: { name: 'app-v2', compatibilityDate: '2026-12-17' },
+}
+`,
+			'v1/src/pages/index.tsx': PAGE('One'),
+			'v2/src/pages/index.tsx': PAGE('Two'),
+		},
+		folder,
+	)
+	run('npm install --no-audit --no-fund', folder)
+	assert(
+		existsSync(join(folder, `v${own}/node_modules/@cloudflare/vite-plugin`)),
+		`npm did not give v${own} a plugin of its own`,
+	)
+	for (const version of ['v1', 'v2']) {
+		run('npx waku build', join(folder, version))
+	}
+	assert(
+		existsSync(join(folder, 'v1/dist/server/wrangler.json')) &&
+			!existsSync(join(folder, 'v1/.cloudflare')),
+		`With ${hoisted} hoisted, the app on version 1 was not built with it`,
+	)
+	assert(
+		existsSync(join(folder, 'v2/.cloudflare/output/v1/workers/default/worker.config.json')) &&
+			!existsSync(join(folder, 'v2/dist/server/wrangler.json')),
+		`With ${hoisted} hoisted, the app on version 2 was not built with it`,
+	)
 }
 
 type Expected = [path: string, status: number, text: string]
@@ -135,16 +294,12 @@ try {
 			},
 			devDependencies: {
 				'@cloudflare/vite-plugin': '2.2.3',
-				cf: '1.4.0',
-				vite: '8.4.6',
+				cf: CF,
+				vite: VITE,
 			},
 			allowScripts: { esbuild: true, workerd: true },
 		}),
-		'waku.config.ts': `import { stet } from '@obelism/stet/vite'
-import { defineConfig } from 'waku/config'
-
-export default defineConfig({ vite: stet() })
-`,
+		'waku.config.ts': WAKU_CONFIG('stet()'),
 		// Only for \`vite preview\`: Waku reads no Vite config
 		'vite.config.ts': `import { cloudflare } from '@cloudflare/vite-plugin'
 
@@ -237,19 +392,36 @@ export const getTime = defineData({
 
 	rmSync(join(app, 'src/pages/cached.tsx'))
 	rmSync(join(app, 'src/data'), { recursive: true })
-	write({
-		'waku.config.ts': `import { stet } from '@obelism/stet/vite'
-import { defineConfig } from 'waku/config'
-
-export default defineConfig({ vite: stet({ static: true }) })
-`,
-	})
+	write({ 'waku.config.ts': WAKU_CONFIG('stet({ static: true })') })
 	run('npx waku build', app)
 	const site = built()
 	assert(!site.config.env.DATA_FALLBACK, 'A static site got a KV namespace')
 	assert(site.config.assets.notFoundHandling === '404-page', 'A static site has no 404 page')
 	await serves(['vite', 'preview', '--strictPort'], [pages[0]!, pages[2]!])
 	run('npx cf deploy --prebuilt --dry-run', app)
+
+	write({
+		'src/pages/boom.tsx': `export default function Boom(): never {
+	throw new Error('boom at build')
+}
+
+export const getConfig = async () => ({ render: 'static' }) as const
+`,
+	})
+	fails('npx waku build', 'boom at build')
+	nothingToDeploy()
+	rmSync(join(app, 'src/pages/boom.tsx'))
+	await interrupted()
+
+	rmSync(join(app, 'cloudflare.config.ts'))
+	write({ 'wrangler.jsonc': '{ "name": "stet-v2", "compatibility_date": "2026-12-17" }\n' })
+	for (const command of ['npx waku build', 'npx waku dev --port 0']) {
+		fails(command, '[stet] @cloudflare/vite-plugin 2 does not read wrangler.jsonc')
+	}
+
+	for (const hoisted of [1, 2] as const) {
+		workspace(hoisted, join(root, tarball))
+	}
 	console.log('An app on @cloudflare/vite-plugin 2 builds, serves and deploys as a dry run')
 } finally {
 	if (process.env.TARBALL_KEEP) {

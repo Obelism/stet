@@ -1,13 +1,19 @@
 // Everything tied to version 2 of `@cloudflare/vite-plugin` and
 // `cloudflare.config.ts`.
-import { cloudflare } from '@cloudflare/vite-plugin'
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { exportedClasses, stetOptions, workerFile, workerProblem } from './app-facts.ts'
 import { appPlugin, WORKER_MAIN } from './app-plugin.ts'
 import { linkDist, reorderBuild, STATIC_BUILD, type AppPlugin } from './build-output.ts'
-import type { CloudflareOptions } from './cloudflare-plugin.ts'
+import { cloudflare } from './cloudflare-module.ts'
+import type { CloudflareOptions, WorkerDefinition } from './cloudflare-plugin.ts'
 import { additionalModulesPlugin, srcDirPlugin } from './cloudflare-shared.ts'
-import { boundWorkerClasses, fillWorkerConfig, type WorkerConfigV2 } from './fill-config-v2.ts'
+import {
+	boundWorkerClasses,
+	copyWorkerConfig,
+	fillWorkerConfig,
+	type WorkerConfigV2,
+} from './fill-config-v2.ts'
 import { sourcePath } from './paths.ts'
 
 // The types of the version that is installed here are those of version 1
@@ -15,8 +21,23 @@ type PluginConfig = {
 	viteEnvironment: { name: string; childEnvironments: string[] }
 	inspectorPort: false
 	remoteBindings?: boolean
-	auxiliaryWorkers: { config: object }[]
+	auxiliaryWorkers: { config: WorkerDefinition }[]
 	config: (loaded: { worker: WorkerConfigV2 }) => object
+}
+
+const DOCS =
+	'https://github.com/Obelism/stet/blob/main/docs/existing-app.md#version-2-of-the-cloudflare-vite-plugin-experimental'
+
+// The plugin says it too, but with `npx cf migrate` as the only way out
+function refuseWranglerConfig(root: string) {
+	const found = ['wrangler.json', 'wrangler.jsonc', 'wrangler.toml'].find((name) =>
+		existsSync(join(root, name)),
+	)
+	if (found && !existsSync(join(root, 'cloudflare.config.ts'))) {
+		throw new Error(
+			`[stet] @cloudflare/vite-plugin 2 does not read ${found}. Install @cloudflare/vite-plugin@^1 to keep it, or move to cloudflare.config.ts: ${DOCS}`,
+		)
+	}
 }
 
 let noted = false
@@ -44,10 +65,11 @@ export function cloudflarePlugins({
 			`[stet] stet({ devWorkers }) has the path "${path}", but @cloudflare/vite-plugin 2 takes Worker configs, not files. Pass the config itself: { name, compatibilityDate, entrypoint: './path/to/worker.ts' }.`,
 		)
 	}
+	refuseWranglerConfig(process.cwd())
 	let main = worker
 	let srcDir = ''
 	let distDir = 'dist'
-	const kept: (() => void)[] = []
+	const deferred: (() => void)[] = []
 	const reordered = new WeakSet<object>()
 	const plugins = (cloudflare as unknown as (config: PluginConfig) => AppPlugin[])({
 		viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
@@ -55,11 +77,11 @@ export function cloudflarePlugins({
 		...(remoteBindings === undefined ? {} : { remoteBindings }),
 		// `waku dev` does not join the dev registry
 		auxiliaryWorkers: process.argv.includes('dev')
-			? (devWorkers as object[]).map((config) => ({ config }))
+			? (devWorkers as WorkerDefinition[]).map((config) => ({ config }))
 			: [],
 		// The plugin wants a new object
 		config: (loaded) => {
-			const config = structuredClone(loaded.worker)
+			const config = copyWorkerConfig(loaded.worker)
 			main ??= config.entrypoint
 			const root = process.cwd()
 			const source = join(root, srcDir)
@@ -100,7 +122,7 @@ export function cloudflarePlugins({
 		...plugins,
 		// The Cloudflare plugin would move these out of the Worker if it knew of
 		// them when it describes the output
-		additionalModulesPlugin((keep) => kept.push(keep)),
+		additionalModulesPlugin((markImported) => deferred.push(markImported)),
 		{
 			name: 'stet:build-output',
 			configResolved(config: { command: string; plugins: readonly AppPlugin[] }) {
@@ -109,8 +131,8 @@ export function cloudflarePlugins({
 					return
 				}
 				reorderBuild(config.plugins, () => {
-					for (const keep of kept.splice(0)) {
-						keep()
+					for (const markImported of deferred.splice(0)) {
+						markImported()
 					}
 				})
 				reordered.add(staticBuild!)

@@ -24,6 +24,24 @@ export type WorkerConfigV2 = {
 	exports?: Record<string, ExportEntry>
 }
 
+/** A copy of what `fillWorkerConfig` changes. The rest may hold what can't be cloned. */
+export const copyWorkerConfig = ({
+	cache,
+	exports,
+	...config
+}: WorkerConfigV2): WorkerConfigV2 => ({
+	...config,
+	compatibilityFlags: [...(config.compatibilityFlags ?? [])],
+	env: { ...config.env },
+	assets: { ...config.assets },
+	...(cache && { cache: { ...cache } }),
+	...(exports && {
+		exports: Object.fromEntries(
+			Object.entries(exports).map(([name, entry]) => [name, { ...entry }]),
+		),
+	}),
+})
+
 /** The classes of Stet that the config binds to this Worker. */
 export const boundWorkerClasses = (config: WorkerConfigV2) =>
 	Object.values(config.env ?? {}).flatMap(({ type, worker, exportName }) =>

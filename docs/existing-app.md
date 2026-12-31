@@ -13,7 +13,8 @@ npm i @obelism/stet waku@1.0.0-rc.8 react@~19.3.1 react-dom@~19.3.1 react-server
 npm i -D @cloudflare/vite-plugin@^1 vite wrangler
 ```
 
-This page is about version 1 of `@cloudflare/vite-plugin`. Keep the `@^1`: version
+Except for its last section on version 2, this page is about version 1 of
+`@cloudflare/vite-plugin`. Keep the `@^1`: version
 2 reads no `wrangler.jsonc`. It works too, experimentally: see
 [Version 2 of the Cloudflare Vite plugin](#version-2-of-the-cloudflare-vite-plugin-experimental).
 
@@ -306,7 +307,9 @@ npx cf deploy --prebuilt
 ```
 
 Build with `waku build`, and keep `--prebuilt`. Wrangler can't deploy this output.
-`dist/server` and `dist/public` become links into `.cloudflare/output`.
+`dist/server` and `dist/public` become links into `.cloudflare/output`. A build
+that fails or is stopped leaves nothing to deploy, unless it is killed with
+`SIGKILL`.
 
 **Preview.** `waku dev` works as before. For the built app, add a `vite.config.ts`,
 which Waku does not read, and run `npx vite preview`:
@@ -322,7 +325,10 @@ mode `production`. Read a variable of your own instead:
 
 ```ts
 export default defineConfig(() => ({
-	worker: { name: process.env.STAGE === 'staging' ? 'my-app-staging' : 'my-app' },
+	worker: {
+		name: process.env.STAGE === 'staging' ? 'my-app-staging' : 'my-app',
+		// ...the rest as above
+	},
 }))
 ```
 

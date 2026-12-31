@@ -66,11 +66,12 @@ export async function checkStatic(root: string, srcDir: string) {
 	}
 }
 
-export const staticError = (problems: string[]) =>
-	`stet({ static: true }) has no cache, so every page has to be static:\n\n${problems
-		.map((problem) => `- ${problem}`)
-		.join('\n')}\n\nFix these, or remove \`static: true\`. Without it ${
+export function staticError(problems: string[]) {
+	const needed =
 		pluginMajor() === 2
 			? `"worker" in cloudflare.config.ts also needs:\n\n${workerExportsLines()}\n(An app that has these Durable Objects already, in "exports", needs nothing.)`
 			: `the Wrangler config also needs:\n\n${exportsLines()}\n(An app that has these Durable Objects already, in "exports" or "migrations", needs nothing.)`
-	}`
+	return `stet({ static: true }) has no cache, so every page has to be static:\n\n${problems
+		.map((problem) => `- ${problem}`)
+		.join('\n')}\n\nFix these, or remove \`static: true\`. Without it ${needed}`
+}

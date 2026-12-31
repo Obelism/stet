@@ -10,7 +10,7 @@ type Options = { config: (config: WranglerConfig) => void }
 const cloudflare = vi.hoisted(() =>
 	vi.fn<(options: Options) => object[]>(() => [{ name: 'cloudflare' }]),
 )
-vi.mock('@cloudflare/vite-plugin', () => ({ cloudflare }))
+vi.mock('../src/cloudflare-module.ts', () => ({ cloudflare }))
 
 // Not exported by Waku: a new version that changes it has to fail here
 const { environmentsPlugin } = (await import(

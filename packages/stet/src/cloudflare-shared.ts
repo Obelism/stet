@@ -28,7 +28,9 @@ export const srcDirPlugin = (found: (srcDir: string) => void) => ({
 
 // Waku deletes what only static pages import, going by `importedAssets`, which
 // these are missing from
-export const additionalModulesPlugin = (run: (keep: () => void) => void = (keep) => keep()) => ({
+export const additionalModulesPlugin = (
+	defer: (markImported: () => void) => void = (markImported) => markImported(),
+) => ({
 	name: 'stet:additional-modules',
 	generateBundle(_options: unknown, bundle: Record<string, Output>) {
 		const outputs = Object.values(bundle)
@@ -43,7 +45,7 @@ export const additionalModulesPlugin = (run: (keep: () => void) => void = (keep)
 				}
 			}
 		}
-		run(() => {
+		defer(() => {
 			for (const [assets, fileName] of imports) {
 				assets.add(fileName)
 			}

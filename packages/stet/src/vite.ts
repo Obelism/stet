@@ -1,4 +1,4 @@
-import { cloudflarePlugins } from './cloudflare-plugin.ts'
+import { cloudflarePlugins, type WorkerDefinition } from './cloudflare-plugin.ts'
 import { WORKER_MAIN } from './app-plugin.ts'
 import { modulePlugin } from './module-plugin.ts'
 import { droppedChangesPlugin } from './dropped-changes.ts'
@@ -24,7 +24,7 @@ export function stet({
 	 * Workers to run next to the app under `waku dev`: the paths of Wrangler
 	 * configs, or Worker configs with `@cloudflare/vite-plugin` 2.
 	 */
-	devWorkers?: (string | object)[]
+	devWorkers?: (string | WorkerDefinition)[]
 	/** The order of the app's CSS layers, lowest first. */
 	cssLayers?: string[]
 	/**

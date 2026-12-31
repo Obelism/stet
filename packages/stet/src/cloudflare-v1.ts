@@ -1,9 +1,9 @@
 // Everything tied to version 1 of `@cloudflare/vite-plugin` and its Wrangler
 // config.
-import { cloudflare } from '@cloudflare/vite-plugin'
 import { join } from 'node:path'
 import { exportedClasses, stetOptions, workerFile, workerProblem } from './app-facts.ts'
 import { appPlugin, WORKER_MAIN } from './app-plugin.ts'
+import { cloudflare } from './cloudflare-module.ts'
 import type { CloudflareOptions } from './cloudflare-plugin.ts'
 import { additionalModulesPlugin, srcDirPlugin } from './cloudflare-shared.ts'
 import { boundClasses, fillConfig, type WranglerConfig } from './fill-config.ts'
