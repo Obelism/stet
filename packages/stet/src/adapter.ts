@@ -27,26 +27,30 @@ function observe(current: Collector, elements: Record<string, unknown>) {
 
 type Handle = Parameters<typeof import('waku/adapters/cloudflare').default>[0]['handleRequest']
 
-/** Waku says `private, no-store` on everything it renders. */
+// Replaces the `private, no-store` Waku puts on every render, so that the same
+// header set later is known to be the app's. Not left out: the router adds it to
+// a 404 without one
+const FROM_WAKU = 'stet-from-waku'
+
+async function mark(rendering: Promise<Response>) {
+	const response = await rendering
+	response.headers.set('Cache-Control', FROM_WAKU)
+	return response
+}
+
 async function renderPage(
 	current: Collector,
 	handle: Handle,
 	...[input, utils]: Parameters<Handle>
 ) {
-	const rendered = new Set<Response>()
-	const note = async (rendering: Promise<Response>) => {
-		const response = await rendering
-		rendered.add(response)
-		return response
-	}
 	const result = await handle(input, {
 		...utils,
 		renderRsc: (elements, options) => {
 			observe(current, elements)
 			return utils.renderRsc(elements, options)
 		},
-		renderHtml: (...args) => note(utils.renderHtml(...args)),
-		renderHtmlFallback: (...args) => note(utils.renderHtmlFallback(...args)),
+		renderHtml: (...args) => mark(utils.renderHtml(...args)),
+		renderHtmlFallback: (...args) => mark(utils.renderHtmlFallback(...args)),
 	})
 	// Waku would wrap it with the header
 	if (result instanceof ReadableStream) {
@@ -54,10 +58,12 @@ async function renderPage(
 	}
 	if (
 		result instanceof Response &&
-		// The router's 404 for an app without a `/404` page isn't a render
-		(rendered.has(result) || (result.status === 404 && current.intent === 404))
+		(result.headers.get('Cache-Control') === FROM_WAKU ||
+			// The router's 404 for an app without a `/404` page isn't a render
+			(result.status === 404 &&
+				current.intent === 404 &&
+				result.headers.get('Cache-Control') === 'private, no-store'))
 	) {
-		// Only now: the router puts it back on a 404
 		result.headers.delete('Cache-Control')
 	}
 	return result

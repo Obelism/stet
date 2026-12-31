@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
 	decidePageHeaders,
-	refusesStore,
+	isMarkedPrivate,
 	withoutVaryOnEtags,
 	type RenderOutcome,
 } from '../src/page-headers.ts'
@@ -48,7 +48,7 @@ describe('decidePageHeaders', () => {
 		['a 500', { status: 500 }],
 		['a redirect', { status: 307 }],
 		['a cookie', { hasSetCookie: true }],
-		['an answer the app says is private', { refused: true }],
+		['an answer the app says is private', { markedPrivate: true }],
 		['a render error', { renderError: true }],
 		['another version', { versionMatches: false }],
 		['an invalid tag', { tags: ['has space'] }],
@@ -89,7 +89,7 @@ describe('decidePageHeaders', () => {
 	})
 })
 
-describe('refusesStore', () => {
+describe('isMarkedPrivate', () => {
 	it.each([
 		'private',
 		'no-store',
@@ -98,12 +98,17 @@ describe('refusesStore', () => {
 		'private="x-foo"',
 		'private="x-foo, x-bar", max-age=60',
 		'public,private',
-	])('refuses %s', (value) => {
-		expect(refusesStore(value)).toBe(true)
+		'private; max-age=0',
+	])('sees %s', (value) => {
+		expect(isMarkedPrivate(new Headers({ 'Cache-Control': value }))).toBe(true)
+	})
+
+	it.each(['CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control'])('reads %s', (name) => {
+		const headers = { 'Cache-Control': 'public, max-age=60', [name]: 'no-store' }
+		expect(isMarkedPrivate(new Headers(headers))).toBe(true)
 	})
 
 	it.each([
-		null,
 		'',
 		'public, max-age=60',
 		'no-cache',
@@ -111,7 +116,7 @@ describe('refusesStore', () => {
 		'no-store-x',
 		'privately',
 		'community="private"',
-	])('allows %s', (value) => {
-		expect(refusesStore(value)).toBe(false)
+	])('ignores %s', (value) => {
+		expect(isMarkedPrivate(new Headers({ 'Cache-Control': value }))).toBe(false)
 	})
 })

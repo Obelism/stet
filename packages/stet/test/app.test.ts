@@ -132,7 +132,7 @@ describe('App', () => {
 		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
 		expect(response.headers.get('ETag')).toBeNull()
 		expect(info).toHaveBeenCalledWith(
-			expect.objectContaining({ message: 'page not cached', refused: true }),
+			expect.objectContaining({ message: 'page not cached', markedPrivate: true }),
 		)
 		info.mockRestore()
 	})

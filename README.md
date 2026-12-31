@@ -143,8 +143,9 @@ makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
   `private, no-store` for a page that can't be stored, such as one with a
   `Set-Cookie`. An answer that gets a cookie from `onRequest` is made `private`,
   and the page itself stays cached.
-- An answer of the app to a cached page whose `Cache-Control` says `private` or
-  `no-store` is never stored, such as one of middleware.
+- On a path with a policy, an answer that the app gives a `Cache-Control` with
+  `private` or `no-store` is never stored, also when middleware gives it. The
+  same goes for `CDN-Cache-Control` and `Cloudflare-CDN-Cache-Control`.
 - A bypass or a route without a policy is never stored by Stet.
 - With `run_worker_first`, a bypass renders a prerendered page live too.
 

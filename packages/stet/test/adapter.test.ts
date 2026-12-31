@@ -123,7 +123,7 @@ describe('the adapter', () => {
 		}
 		const answer = async (
 			handle: (given: typeof utils) => unknown,
-			current: Collector | undefined = createCollector(),
+			current: Collector | null = createCollector(),
 		) => {
 			const { handlers } = adapter({
 				handleRequest: (_input: unknown, given: typeof utils) => handle(given),
@@ -138,13 +138,24 @@ describe('the adapter', () => {
 			expect(await cacheControl((given) => given[name]())).toBeNull()
 		})
 
-		it('is taken off when the router put it back', async () => {
+		it('is not put back by the router, which only adds a missing one', async () => {
 			const handle = async (given: typeof utils) => {
 				const response = await given.renderHtml()
-				response.headers.set('Cache-Control', 'private, no-store')
+				if (!response.headers.has('Cache-Control')) {
+					response.headers.set('Cache-Control', 'private, no-store')
+				}
 				return response
 			}
 			expect(await cacheControl(handle)).toBeNull()
+		})
+
+		it.each(['set', 'append'] as const)('gives way to what the app has %s', async (method) => {
+			const handle = async (given: typeof utils) => {
+				const response = await given.renderHtml()
+				response.headers[method]('Cache-Control', 'private, no-store')
+				return response
+			}
+			expect(await cacheControl(handle)).toContain('private, no-store')
 		})
 
 		it('is not added to a payload', async () => {
@@ -169,11 +180,7 @@ describe('the adapter', () => {
 		})
 
 		it('stays without a collector', async () => {
-			const { handlers } = adapter({
-				handleRequest: (_input: unknown, given: typeof utils) => given.renderHtml(),
-			} as never) as unknown as { handlers: { handleRequest: (...args: unknown[]) => unknown } }
-			const response = (await handlers.handleRequest({}, utils)) as Response
-			expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+			expect(await cacheControl((given) => given.renderHtml(), null)).toBe('private, no-store')
 		})
 	})
 
