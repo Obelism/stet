@@ -269,6 +269,8 @@ A page view is one of these pages, plus its files and images. A data read is one
 Stet also builds with `@cloudflare/vite-plugin` 2, which reads
 `cloudflare.config.ts` and is deployed with `cf`. It is experimental: Waku itself
 supports only version 1, and Stet changes the order of the build to make it work.
+A new app gets this setup from
+`npm create @obelism/stet@latest my-app -- --cloudflare 2`.
 
 ```sh
 npm i -D @cloudflare/vite-plugin@^2.2.3 cf vite

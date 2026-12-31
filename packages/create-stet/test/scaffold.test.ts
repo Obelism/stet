@@ -11,6 +11,8 @@ import {
 	packageManager,
 	parseArguments,
 	scaffold,
+	type CloudflarePlugin,
+	type Versions,
 } from '../src/scaffold.ts'
 
 const templates = fileURLToPath(new URL('..', import.meta.url))
@@ -21,9 +23,9 @@ beforeEach(async () => {
 })
 afterEach(() => rm(folder, { recursive: true }))
 
-const create = async (isStatic = false) => {
+const create = async (isStatic = false, cloudflare: CloudflarePlugin = 1) => {
 	const target = join(folder, 'my-app')
-	await scaffold(target, 'my-app', { isStatic, versions: versions(), templates })
+	await scaffold(target, 'my-app', { isStatic, cloudflare, versions: versions(), templates })
 	const read = (file: string) => readFile(join(target, file), 'utf8')
 	const files = (await readdir(target, { recursive: true, withFileTypes: true }))
 		.filter((entry) => entry.isFile())
@@ -48,9 +50,7 @@ describe('a new app', () => {
 			'wrangler.jsonc',
 		])
 		expect(await read('wrangler.jsonc')).toContain('"name": "my-app"')
-		const manifest = JSON.parse(await read('package.json')) as ReturnType<typeof versions> & {
-			name: string
-		}
+		const manifest = JSON.parse(await read('package.json')) as Versions & { name: string }
 		expect(manifest.name).toBe('my-app')
 		expect(manifest.dependencies['@obelism/stet']).toMatch(/^\^\d/)
 		expect(Object.values({ ...manifest.dependencies, ...manifest.devDependencies })).not.toContain(
@@ -64,6 +64,41 @@ describe('a new app', () => {
 		expect(files).not.toContain('src/data/time.ts')
 		expect(await read('waku.config.ts')).toContain('static: true')
 		expect(await read('wrangler.jsonc')).not.toContain('durable-object')
+	})
+
+	it.each([
+		['with a cache', false],
+		['static', true],
+	])('can be set up for plugin 2, %s', async (_, isStatic) => {
+		const { read, files } = await create(isStatic, 2)
+		expect(files).toEqual([
+			'.gitignore',
+			'README.md',
+			'cloudflare.config.ts',
+			'package.json',
+			'pnpm-workspace.yaml',
+			...(isStatic ? [] : ['src/data/time.ts', 'src/pages/cached.tsx']),
+			'src/pages/index.tsx',
+			'tsconfig.json',
+			'vite.config.ts',
+			'waku.config.ts',
+		])
+		const config = await read('cloudflare.config.ts')
+		expect(config).toContain("name: 'my-app'")
+		expect(config.includes('durable-object')).toBe(!isStatic)
+		expect(await read('waku.config.ts')).toContain(isStatic ? 'static: true' : 'stet()')
+		expect(await read('README.md')).toContain('# my-app')
+		expect(await read('.gitignore')).toContain('.cloudflare')
+		const manifest = JSON.parse(await read('package.json')) as Versions & {
+			scripts: Record<string, string>
+		}
+		expect(manifest.scripts.deploy).toBe('waku build && cf deploy --prebuilt')
+		expect(manifest.devDependencies).toHaveProperty('cf')
+		expect(manifest.devDependencies).not.toHaveProperty('wrangler')
+		expect(manifest.devDependencies['@cloudflare/vite-plugin']).toMatch(/^\^2\./)
+		expect(Object.values({ ...manifest.dependencies, ...manifest.devDependencies })).not.toContain(
+			undefined,
+		)
 	})
 
 	it('is not made over other files', async () => {
@@ -100,6 +135,26 @@ describe('the command', () => {
 		['pnpm create, flag first', ['--', '--static', 'app']],
 	])('reads the arguments of %s', (_, args) => {
 		expect(parseArguments(args)).toEqual({ name: 'app', isStatic: true })
+	})
+
+	it.each([
+		[['app', '--cloudflare', '2'], 2],
+		[['--cloudflare', '1', 'app'], 1],
+		[['app', '--cloudflare=2'], 2],
+		[['app', '--', '--cloudflare=1'], 1],
+		[['app'], undefined],
+	])('reads the setup of %j', (args, cloudflare) => {
+		expect(parseArguments(args)).toEqual({ name: 'app', isStatic: false, cloudflare })
+	})
+
+	it.each([
+		[['app', '--cloudflare'], ''],
+		[['app', '--cloudflare', '3'], '3'],
+		[['app', '--cloudflare='], ''],
+		[['app', '--cloudflare=v2'], 'v2'],
+		[['--cloudflare', 'app'], 'app'],
+	])('refuses the setup of %j, with the usage', (args, value) => {
+		expect(() => parseArguments(args)).toThrow(`--cloudflare takes 1 or 2, not "${value}". Usage:`)
 	})
 
 	it('takes . for this folder, under its name', () => {

@@ -1,0 +1,10 @@
+{
+	"extends": "@obelism/stet/tsconfig.json",
+	"include": [
+		"src",
+		"waku.config.ts",
+		"cloudflare.config.ts",
+		"vite.config.ts",
+		".cloudflare/types/index.d.ts"
+	]
+}

@@ -2,13 +2,16 @@
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
+import { select, SETUPS } from './menu.ts'
 import {
+	assertEmpty,
 	destination,
 	nextSteps,
 	packageManager,
 	parseArguments,
 	scaffold,
 	USAGE,
+	type CloudflarePlugin,
 	type Versions,
 } from './scaffold.ts'
 
@@ -25,10 +28,20 @@ try {
 	}
 	const versions = JSON.parse(
 		await readFile(new URL('./versions.json', import.meta.url), 'utf8'),
-	) as Versions
+	) as Record<CloudflarePlugin, Versions>
 	const app = destination(name, process.cwd())
+	let { cloudflare } = options
+	if (!cloudflare && process.stdin.isTTY && process.stdout.isTTY) {
+		// Nobody should answer a question and then get this
+		await assertEmpty(app.target, app.name)
+		cloudflare = await select('Which Cloudflare setup?', SETUPS, process.stdin, process.stdout)
+		if (!cloudflare) {
+			process.exit(130)
+		}
+	}
 	await scaffold(app.target, app.name, {
 		isStatic: options.isStatic,
+		cloudflare: cloudflare ?? 1,
 		versions,
 		templates: fileURLToPath(new URL('..', import.meta.url)),
 	})
