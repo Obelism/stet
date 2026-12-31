@@ -45,6 +45,8 @@ function createCms() {
 		versions: new Map<string, number>(),
 		down: false,
 		delayMs: 0,
+		gone: new Set<string>(),
+		moved: new Map<string, string>(),
 		text: (path: string) => `text ${cms.versions.get(path) ?? 1} of ${path}`,
 		async answer(url: URL) {
 			const path = url.searchParams.get('path')!
@@ -53,7 +55,8 @@ function createCms() {
 				return new Response('Down', { status: 500 })
 			}
 			const body = url.searchParams.has('draft') ? `draft of ${path}` : cms.text(path)
-			return Response.json({ title: `Page ${path}`, body })
+			const [gone, movedTo] = [cms.gone.has(path), cms.moved.get(path)]
+			return Response.json({ title: `Page ${path}`, body, gone, movedTo })
 		},
 	}
 	return cms
@@ -95,7 +98,7 @@ export async function start() {
 
 	async function send(
 		path: string,
-		init: { method?: string; headers?: object; body?: string } = {},
+		init: { method?: string; headers?: object; body?: string; redirect?: 'manual' } = {},
 	) {
 		const response = await mf.dispatchFetch(ORIGIN + path, {
 			...init,

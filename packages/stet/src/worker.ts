@@ -36,7 +36,6 @@ import {
 	pageRoutes,
 	toPageRequest,
 } from './routes.ts'
-import { routeIntentStatus } from './rsc-intent.ts'
 import { matchesEtag, sha256 } from './serialize.ts'
 
 export { Data } from './data-entrypoint.ts'
@@ -124,9 +123,9 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			headers.delete('Cloudflare-CDN-Cache-Control')
 			headers.delete('ETag')
 			headers.set(RAN_HEADER, '1')
-			const intentStatus = new URL(request.url).pathname.startsWith('/RSC/')
-				? routeIntentStatus(new Uint8Array(body ?? new ArrayBuffer(0)))
-				: undefined
+			// A 200 that the adapter saw nothing of may hide a `notFound`
+			const { intent = response.status === 200 ? 'unresolved' : 'none' } = current
+			const isPayload = new URL(request.url).pathname.startsWith('/RSC/')
 			const tags = [...current.tags]
 			// Asked after the render, so a change during it is seen
 			// Also asked for a degraded render, which may be built from what was just removed
@@ -134,7 +133,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			const settling = current.settling || (!current.degraded && suspectPage(asked, startedAt))
 			const removed = current.removed || !!asked?.resetAt
 			const outcome = {
-				status: intentStatus ?? response.status,
+				status: isPayload && intent !== 'none' ? intent : response.status,
 				hasSetCookie: headers.has('Set-Cookie'),
 				renderError: current.renderError,
 				versionMatches: this.ctx.props.version === env.VERSION.id,

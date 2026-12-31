@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appPlugin, WORKER_MAIN } from '../src/app-plugin.ts'
 import { findDataFiles, usesDefineData } from '../src/data-files.ts'
 
@@ -105,5 +105,33 @@ describe('what an app has', () => {
 		await write('src/worker.ts', '')
 		expect(await target()).toBe('src/worker.ts')
 		expect(await target('./src/other.ts')).toBe('src/other.ts')
+	})
+})
+
+describe('the adapter of an app', () => {
+	const resolve = async (id: string) => {
+		const found = vi.fn(async (next: string) => ({ id: next }))
+		const hook = appPlugin(() => undefined).resolveId as (
+			this: object,
+			id: string,
+			importer: string,
+			options: object,
+		) => Promise<{ id: string } | undefined>
+		return (await hook.call({ resolve: found }, id, '/app/src/waku.server.ts', {}))?.id
+	}
+
+	it.each(['waku/adapters/default', 'waku/adapters/cloudflare'])(
+		'is that of this package for %s',
+		async (id) => {
+			expect(await resolve(id)).toBe('@obelism/stet/adapter')
+		},
+	)
+
+	it("is Waku's own for the adapter of this package", async () => {
+		expect(await resolve('virtual:stet/waku-adapter')).toBe('waku/adapters/cloudflare')
+	})
+
+	it('leaves the build enhancer alone', async () => {
+		expect(await resolve('waku/adapters/cloudflare-build-enhancer')).toBeUndefined()
 	})
 })

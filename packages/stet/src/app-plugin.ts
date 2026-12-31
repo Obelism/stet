@@ -1,6 +1,7 @@
 // Finds what an app has, so that it needs no Worker, server entry or imports of
 // its own.
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { ENTRY, ownFile, workerFile } from './app-facts.ts'
 import { findDataFiles } from './data-files.ts'
@@ -10,6 +11,8 @@ import { importLine, isWithin } from './paths.ts'
 export const WORKER_MAIN = 'virtual:stet/main'
 const DATA = 'virtual:stet/data'
 const OPTIONS = 'virtual:stet/options'
+/** How the adapter of this package names the one it wraps. */
+const WRAPPED_ADAPTER = 'virtual:stet/waku-adapter'
 
 /** `main` is what the Wrangler config names, when it does. */
 export function appPlugin(main: () => string | undefined): Plugin {
@@ -42,9 +45,13 @@ export function appPlugin(main: () => string | undefined): Plugin {
 			if (Object.hasOwn(modules, id)) {
 				return `\0${id}`
 			}
-			// What Waku's own server entry names when the app has none
-			if (id === 'waku/adapters/default') {
+			if (id === WRAPPED_ADAPTER) {
 				return this.resolve('waku/adapters/cloudflare', importer, options)
+			}
+			// The first is what Waku's own server entry names when the app has none
+			if (id === 'waku/adapters/default' || id === 'waku/adapters/cloudflare') {
+				// From here, where the package can always name itself
+				return this.resolve('@obelism/stet/adapter', fileURLToPath(import.meta.url), options)
 			}
 		},
 		async load(id) {

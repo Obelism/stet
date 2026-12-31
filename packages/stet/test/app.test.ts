@@ -233,6 +233,48 @@ describe('App', () => {
 	})
 })
 
+describe('a navigation payload', () => {
+	const payload = async (intent?: number | 'unresolved' | 'none', status = 200) => {
+		render = () => {
+			collector.getStore()!.intent = intent
+			return new Response('payload', { status })
+		}
+		const app = new App(undefined as never, undefined as never)
+		Object.assign(app, { ctx: { props: { version: 'v', host: 'h' } }, env: {} })
+		const response = await app.fetch(new Request('https://h/RSC/R/a.txt'))
+		return response.headers.get('Cloudflare-CDN-Cache-Control')
+	}
+
+	it('is cached when the render had no intent', async () => {
+		expect(await payload('none')).toBe(OWN_POLICY)
+	})
+
+	it('of a missing page is kept briefly, as a 404 is', async () => {
+		expect(await payload(404)).toBe('public, max-age=10, stale-if-error=0')
+	})
+
+	it.each([307, 'unresolved'] as const)('is not cached with %s', async (intent) => {
+		expect(await payload(intent)).toBeNull()
+	})
+
+	it('is not cached when the adapter saw nothing of it', async () => {
+		expect(await payload(undefined)).toBeNull()
+		expect(logged).not.toHaveBeenCalled()
+	})
+
+	it('keeps a status that is not 200 when the adapter saw nothing of it', async () => {
+		expect(await payload(undefined, 404)).toBe('public, max-age=10, stale-if-error=0')
+	})
+
+	it('leaves the intent out of HTML', async () => {
+		render = () => {
+			collector.getStore()!.intent = 307
+			return new Response('page')
+		}
+		expect((await call()).headers.get('Cloudflare-CDN-Cache-Control')).toBe(OWN_POLICY)
+	})
+})
+
 describe('pages of a consistent source', () => {
 	const SHORT = 'public, max-age=1, stale-if-error=86400'
 	let object: Revalidator
