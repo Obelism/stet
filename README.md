@@ -294,6 +294,8 @@ dev server, run `npm run build -w @obelism/stet`.
 `npm run test:tarball` packs the package and follows "By hand" of Getting
 started with it, in a temporary folder. `npm run test:create` creates an app and a
 static one from the packed packages, then checks, builds and serves them.
+`npm run test:plugin-v2` does that for an app on `@cloudflare/vite-plugin` 2,
+which no app here uses.
 
 Local: put `ADMIN_TOKEN` and `WEBHOOK_SECRET` in `apps/example/.dev.vars`, then
 `npm run dev -w stet-example`. The source runs inside the same dev server.
@@ -319,7 +321,7 @@ Later: `npm run deploy`.
 | When                 | Command                                                                      |
 | -------------------- | ---------------------------------------------------------------------------- |
 | Every PR             | `npm run typecheck && npm test && npm run lint && npm run format:check`      |
-| Every PR, in CI      | also the builds, `test:tarball`, `test:create`                               |
+| Every PR, in CI      | also the builds, `test:tarball`, `test:create`, `test:plugin-v2`             |
 | After a stack of PRs | `npm run e2e`, in the root and in `apps/shop`, against a deploy of the stack |
 
 **The unit tests are the safety net**: holds, settling, undo, lists, `null`,
@@ -332,9 +334,13 @@ change under an alternating source and the KV copy. For them, copy
 `e2e/.env.example` to `e2e/.env`. They redeploy the last build of the app, so do
 not edit while they run, and need `agent-browser`.
 
-An app needs `stet()` in `waku.config.ts` and the Durable Object lines in
-`wrangler.jsonc`. `fill-config.ts` adds the rest when it builds. Everything tied
-to version 1 of `@cloudflare/vite-plugin` is in `cloudflare-plugin.ts`.
+With version 1 of `@cloudflare/vite-plugin`, which the apps here use, an app
+needs `stet()` in `waku.config.ts` and the Durable Object lines in
+`wrangler.jsonc`. `fill-config.ts` adds the rest when it builds.
+
+`cloudflare-plugin.ts` picks `cloudflare-v1.ts` or `cloudflare-v2.ts` by the
+installed `@cloudflare/vite-plugin`. Version 2 has `cloudflare.config.ts`, filled
+by `fill-config-v2.ts`, and a build whose steps `build-output.ts` reorders.
 
 ### A source in the same zone
 

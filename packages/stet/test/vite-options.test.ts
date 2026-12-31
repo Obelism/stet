@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { stet } from '../src/vite.ts'
 
 const cloudflare = vi.fn<(options: object) => never[]>(() => [])
-vi.mock('@cloudflare/vite-plugin', () => ({
+vi.mock('../src/cloudflare-module.ts', () => ({
 	cloudflare: (options: object) => cloudflare(options),
 }))
 

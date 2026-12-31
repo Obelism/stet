@@ -9,6 +9,10 @@ declare module 'virtual:stet/waku-adapter' {
 	const adapter: typeof import('waku/adapters/cloudflare').default
 	export default adapter
 }
+declare module 'virtual:stet/build-enhancers' {
+	const enhancers: string[] | undefined
+	export default enhancers
+}
 declare module 'virtual:stet/data' {}
 declare module 'virtual:stet/options' {
 	const options: import('./define-stet.ts').StetOptions

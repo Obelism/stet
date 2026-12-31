@@ -26,7 +26,8 @@
 		"lint": "oxlint",
 		"format": "oxfmt --write .",
 		"format:check": "oxfmt --check .",
-		"test:create": "node packages/create-stet/test/tarball.ts"
+		"test:create": "node packages/create-stet/test/tarball.ts",
+		"test:plugin-v2": "node packages/stet/test/plugin-v2.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^26.0.0",
