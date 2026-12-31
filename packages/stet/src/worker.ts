@@ -25,7 +25,7 @@ import {
 	type ImageOptions,
 } from './image-route.ts'
 import { IMAGE_PATH } from './image-shared.ts'
-import { decidePageHeaders, withoutVaryOnEtags } from './page-headers.ts'
+import { decidePageHeaders, isMarkedPrivate, withoutVaryOnEtags } from './page-headers.ts'
 import { PurgeableEntrypoint } from './purge.ts'
 import { setPurgeBudget, settling as settlingOf, setSettle, suspectPage } from './revalidator.ts'
 import { watchRenderErrors } from './render-errors.ts'
@@ -135,6 +135,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			const outcome = {
 				status: isPayload && intent !== 'none' ? intent : response.status,
 				hasSetCookie: headers.has('Set-Cookie'),
+				markedPrivate: isMarkedPrivate(response.headers),
 				renderError: current.renderError,
 				versionMatches: this.ctx.props.version === env.VERSION.id,
 				tags,
@@ -150,9 +151,9 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 				const { tags: _, ...reasons } = outcome
 				// Nothing is wrong when the app asked for it
 				const intended =
-					current.noStore &&
+					(current.noStore || outcome.markedPrivate) &&
 					'Cloudflare-CDN-Cache-Control' in
-						decidePageHeaders({ ...outcome, noStore: false }, page.policy)
+						decidePageHeaders({ ...outcome, noStore: false, markedPrivate: false }, page.policy)
 				const log = intended ? console.info : console.warn
 				log({ message: 'page not cached', ...reasons, tags: tags.length })
 			}

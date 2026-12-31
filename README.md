@@ -71,7 +71,8 @@ is sent whole. The `ETag` of data likewise differs per state.
 A policy on a root `[...slugs]` page covers every path without a page of its
 own. That includes what middleware answers, such as `/oauth/token` or a moved
 page, which Stet can't see. A covered request loses its cookies and
-`Authorization`, and its answer may be cached for everyone.
+`Authorization`, and its answer may be cached for everyone, unless its
+`Cache-Control` says `private` or `no-store`.
 
 Say which paths the policy covers with `match`. It gets the decoded path, as
 `/a b` or `/`, the same for the HTML and its navigation payload. A path it
@@ -142,6 +143,9 @@ makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
   `private, no-store` for a page that can't be stored, such as one with a
   `Set-Cookie`. An answer that gets a cookie from `onRequest` is made `private`,
   and the page itself stays cached.
+- On a path with a policy, an answer that the app gives a `Cache-Control` with
+  `private` or `no-store` is never stored, also when middleware gives it. The
+  same goes for `CDN-Cache-Control` and `Cloudflare-CDN-Cache-Control`.
 - A bypass or a route without a policy is never stored by Stet.
 - With `run_worker_first`, a bypass renders a prerendered page live too.
 

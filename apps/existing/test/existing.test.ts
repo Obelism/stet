@@ -368,3 +368,57 @@ describe('7. a navigation to a missing or moved page is not stored as a good one
 		assert.ok((await app.state()).ever.every((entry) => !entry.url.includes('about.txt')))
 	})
 })
+
+describe('8. an answer the app says is private is not stored', () => {
+	const app = running()
+
+	const twice = async (url: string) => [await app.send(url), await app.send(url)] as const
+	const storedAt = async (url: string) => pageUrls((await app.state()).ever).includes(ORIGIN + url)
+
+	it('of middleware that answers a covered path itself', async () => {
+		const [first, second] = await twice('/token')
+		assert.notEqual(first.body, second.body)
+		assert.equal(second.headers.get('cache-control'), 'private, no-store')
+		assert.ok(!(await storedAt('/token')))
+	})
+
+	it('unlike one without the header', async () => {
+		const [first, second] = await twice('/stamp')
+		assert.equal(first.body, second.body)
+		assert.equal(second.headers.get('cf-cache-status'), 'HIT')
+	})
+
+	for (const [when, path] of [
+		['before', '/offers'],
+		['after', '/members'],
+	] as const) {
+		for (const { format, url } of FORMATS) {
+			it(`${format}: of a page, said by middleware ${when} it renders`, async () => {
+				for (const response of await twice(url(path))) {
+					assert.equal(response.status, 200)
+					assert.ok(response.body.includes(app.cms.text(path)))
+					assert.equal(response.headers.get('cf-cache-status'), 'BYPASS')
+					assert.equal(response.headers.get('cache-control'), 'private, no-store')
+				}
+				assert.ok(!(await storedAt(url(path))))
+			})
+		}
+	}
+
+	it('while pages and missing pages, which Waku calls private itself, are', async () => {
+		app.cms.gone.add('/contact')
+		for (const [path, status] of [
+			['/about', 200],
+			['/contact', 404],
+		] as const) {
+			for (const { format, url } of FORMATS) {
+				const [first, second] = await twice(url(path))
+				const label = `${format} of ${path}`
+				assert.equal(first.headers.get('cf-cache-status'), 'MISS', label)
+				assert.equal(second.headers.get('cf-cache-status'), 'HIT', label)
+				// A navigation says it in the payload
+				assert.equal(second.status, format === 'HTML' ? status : 200, label)
+			}
+		}
+	})
+})

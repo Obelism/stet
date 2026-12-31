@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import adapter from '../src/adapter.ts'
-import { collector, createCollector } from '../src/context.ts'
+import { collector, createCollector, type Collector } from '../src/context.ts'
 
 type Elements = Record<string, unknown>
 
@@ -111,6 +111,77 @@ describe('the adapter', () => {
 		}
 		expect(entry.handlers).toMatchObject({ handleBuild, unknown: 1 })
 		expect(entry.options).toBe(adapterOptions)
+	})
+
+	describe('the Cache-Control Waku sets itself', () => {
+		const waku = (status = 200) =>
+			new Response('page', { status, headers: { 'Cache-Control': 'private, no-store' } })
+		const utils = {
+			renderRsc: (_elements: Elements) => new ReadableStream(),
+			renderHtml: async () => waku(),
+			renderHtmlFallback: async () => waku(),
+		}
+		const answer = async (
+			handle: (given: typeof utils) => unknown,
+			current: Collector | null = createCollector(),
+		) => {
+			const { handlers } = adapter({
+				handleRequest: (_input: unknown, given: typeof utils) => handle(given),
+			} as never) as unknown as { handlers: { handleRequest: (...args: unknown[]) => unknown } }
+			const run = () => handlers.handleRequest({}, utils)
+			return (await (current ? collector.run(current, run) : run())) as Response
+		}
+		const cacheControl = async (...args: Parameters<typeof answer>) =>
+			(await answer(...args)).headers.get('Cache-Control')
+
+		it.each(['renderHtml', 'renderHtmlFallback'] as const)('is taken off %s', async (name) => {
+			expect(await cacheControl((given) => given[name]())).toBeNull()
+		})
+
+		it('is not put back by the router, which only adds a missing one', async () => {
+			const handle = async (given: typeof utils) => {
+				const response = await given.renderHtml()
+				if (!response.headers.has('Cache-Control')) {
+					response.headers.set('Cache-Control', 'private, no-store')
+				}
+				return response
+			}
+			expect(await cacheControl(handle)).toBeNull()
+		})
+
+		it.each(['set', 'append'] as const)('gives way to what the app has %s', async (method) => {
+			const handle = async (given: typeof utils) => {
+				const response = await given.renderHtml()
+				response.headers[method]('Cache-Control', 'private, no-store')
+				return response
+			}
+			expect(await cacheControl(handle)).toContain('private, no-store')
+		})
+
+		it('is not added to a payload', async () => {
+			const response = await answer((given) => given.renderRsc({}))
+			expect(response).toBeInstanceOf(Response)
+			expect(response.headers.get('Cache-Control')).toBeNull()
+		})
+
+		it('is taken off the 404 of the router, which it does not render', async () => {
+			const current = { ...createCollector(), intent: 404 }
+			expect(await cacheControl(() => waku(404), current)).toBeNull()
+		})
+
+		it.each<[string, number, Collector['intent']]>([
+			['an answer of the app', 200, undefined],
+			['a 404 of the app', 404, undefined],
+			['a 404 after a render without one', 404, 'none'],
+			['another status of a missing page', 410, 404],
+		])('stays on %s', async (_, status, intent) => {
+			const current = { ...createCollector(), intent }
+			expect(await cacheControl(() => waku(status), current)).toBe('private, no-store')
+		})
+
+		it('stays without a collector', async () => {
+			expect(await cacheControl((given) => given.renderHtml(), null)).toBe('private, no-store')
+		})
 	})
 
 	// The only signal there is: check it after every Waku upgrade

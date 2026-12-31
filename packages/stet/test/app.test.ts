@@ -120,6 +120,30 @@ describe('App', () => {
 		expect(response.headers.get('ETag')).toBeNull()
 	})
 
+	it.each<[string, Record<string, string>]>([
+		['a miss', {}],
+		['a refresh', { 'If-None-Match': '*' }],
+	])('does not cache what the app says is private, on %s', async (_, headers) => {
+		const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+		render = () => new Response('one', { headers: { 'Cache-Control': 'Private, max-age=60' } })
+		const response = await call(headers)
+		expect([response.status, await response.text()]).toEqual([200, 'one'])
+		expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
+		expect(response.headers.get('ETag')).toBeNull()
+		expect(info).toHaveBeenCalledWith(
+			expect.objectContaining({ message: 'page not cached', markedPrivate: true }),
+		)
+		info.mockRestore()
+	})
+
+	it('replaces another Cache-Control of the app', async () => {
+		render = () => new Response('one', { headers: { 'Cache-Control': 'public, max-age=60' } })
+		const response = await call()
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
+		expect(response.headers.get('Cloudflare-CDN-Cache-Control')).toBe(OWN_POLICY)
+	})
+
 	it('still shows a broken first render, uncached', async () => {
 		render = failing
 		const response = await call()
