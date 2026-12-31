@@ -94,6 +94,23 @@ test('a: a dynamic page beside a cached param route is not cached', async () => 
 	}
 })
 
+// Cloudflare removes every ETag of HTML
+test('a: a payload is compressed, and a browser that has it gets a 304', async () => {
+	const path = rsc(`/products/${freshKey('etag')}`)
+	const encoding = { 'accept-encoding': 'br' }
+	await get(path, encoding)
+	const payload = await get(path, encoding)
+	const etag = payload.headers.get('etag') ?? ''
+	assert.match(etag, /^W\//)
+	assert.equal(payload.headers.get('content-encoding'), 'br')
+
+	const again = await get(path, { ...encoding, 'if-none-match': etag })
+	assert.equal(again.status, 304)
+	assert.equal(again.body, '')
+	assert.equal(again.headers.get('etag'), etag)
+	assert.equal((await get(path, encoding)).cache, 'HIT')
+})
+
 test('b: cookies, tracking params and etags neither fragment nor leak into the cache', async () => {
 	const key = freshKey('b')
 	const noise = {

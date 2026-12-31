@@ -554,3 +554,132 @@ describe('a root catch-all with `match`', () => {
 		}
 	})
 })
+
+describe('a browser that asks again', () => {
+	const stored = (body = 'page', headers: Record<string, string> = {}, status = 200) =>
+		new Response(body, {
+			status,
+			headers: { ...cached, ETag: '"one"', 'X-Entrypoint-Ran': '1', ...headers },
+		})
+	const ask = (path: string, ifNoneMatch: string, init: RequestInit = {}) =>
+		call(path, { ...init, headers: { 'If-None-Match': ifNoneMatch } })
+
+	beforeEach(() => {
+		app = async () => stored()
+	})
+
+	it.each(['/a', '/RSC/R/a.txt'])('gets a weak ETag for %s', async (path) => {
+		const response = await call(path)
+		expect([response.status, response.headers.get('ETag')]).toEqual([200, 'W/"one"'])
+	})
+
+	it.each(['W/"one"', '"one"', 'W/"old", W/"one"'])('gets a 304 for %s', async (value) => {
+		const response = await ask('/a', value)
+		expect([response.status, await response.text()]).toEqual([304, ''])
+		expect(appRequests.at(-1)!.headers.has('If-None-Match')).toBe(false)
+	})
+
+	it('gets every header again, but those of a body', async () => {
+		app = async () =>
+			stored('page', {
+				'Content-Type': 'text/html',
+				'Content-Length': '4',
+				Vary: 'accept',
+				'X-Own': 'yes',
+			})
+		const response = await ask('/a', 'W/"one"')
+		expect(Object.fromEntries(response.headers)).toEqual({
+			'cache-control': cached['Cache-Control'],
+			'cloudflare-cdn-cache-control': cached['Cloudflare-CDN-Cache-Control'],
+			etag: 'W/"one"',
+			vary: 'accept',
+			'x-own': 'yes',
+		})
+	})
+
+	it('has the cached body cancelled', async () => {
+		const cancel = vi.fn()
+		app = async () =>
+			new Response(new ReadableStream({ cancel }), {
+				headers: { ETag: '"one"', 'X-Entrypoint-Ran': '1' },
+			})
+		expect((await ask('/a', 'W/"one"')).status).toBe(304)
+		expect(cancel).toHaveBeenCalled()
+	})
+
+	it('gets a changed page whole', async () => {
+		app = async () => stored('new', { ETag: '"two"' })
+		const response = await ask('/a', 'W/"one"')
+		expect([response.status, await response.text()]).toEqual([200, 'new'])
+		expect(response.headers.get('ETag')).toBe('W/"two"')
+	})
+
+	it('can ask with HEAD', async () => {
+		const response = await ask('/a', 'W/"one"', { method: 'HEAD' })
+		expect(response.status).toBe(304)
+		expect(appRequests.at(-1)!.method).toBe('HEAD')
+	})
+
+	it('gets a 404 whole', async () => {
+		app = async () => stored('missing', {}, 404)
+		const response = await ask('/a', 'W/"one"')
+		expect([response.status, await response.text()]).toEqual([404, 'missing'])
+	})
+
+	it('gets a page that is not cached whole', async () => {
+		app = async () =>
+			new Response('mine', {
+				headers: { 'Cache-Control': 'private, no-store', 'X-Entrypoint-Ran': '1' },
+			})
+		const response = await ask('/a', 'W/"one"')
+		expect([response.status, await response.text()]).toEqual([200, 'mine'])
+		expect(response.headers.has('ETag')).toBe(false)
+	})
+
+	it.each<[string, () => Promise<Response>]>([
+		['a refused refresh', async () => stored('', { 'X-Refresh-Refused': '1' }, 503)],
+		['an App that did not run', async () => new Response(null, { status: 500 })],
+		['a call that throws', () => Promise.reject(new Error('lost'))],
+	])('gets a render after %s', async (_, broken) => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {})
+		app = broken
+		const response = await ask('/a', 'W/"one"')
+		expect([response.status, await response.text()]).toEqual([200, 'dynamic'])
+	})
+
+	it.each(['/other', '/a?x=1', '/RSC/R/other.txt'])('gets %s whole', async (path) => {
+		const response = await ask(path, '*')
+		expect([response.status, await response.text()]).toEqual([200, 'dynamic'])
+		expect(appRequests).toHaveLength(0)
+	})
+
+	it('gets a render without a cache', async () => {
+		runtime.uncached = true
+		const response = await ask('/a', 'W/"one"')
+		runtime.uncached = false
+		expect([response.status, await response.text()]).toEqual([200, 'dynamic'])
+	})
+
+	it('gets a render under `bypass`', async () => {
+		const response = await visit('/a', { headers: { 'If-None-Match': 'W/"one"' } })
+		expect([response.status, await response.text()]).toEqual([200, 'live'])
+	})
+
+	it('gets the cookie of the hook on a 304, which is then private', async () => {
+		hook = () => ({ responseHeaders: cookie() })
+		const response = await ask('/a', 'W/"one"')
+		expect(response.status).toBe(304)
+		expect(response.headers.getSetCookie()).toEqual(['v=1'])
+		expect(response.headers.get('Cache-Control')).toBe('private, max-age=0, must-revalidate')
+		expect(response.headers.has('Cloudflare-CDN-Cache-Control')).toBe(false)
+	})
+
+	it('has a type for a payload, so that it is compressed', async () => {
+		app = async () => new Response(new Blob(['x']), { headers: { 'X-Entrypoint-Ran': '1' } })
+		const type = async (path: string) => (await call(path)).headers.get('Content-Type')
+		expect(await type('/RSC/R/a.txt')).toBe('text/x-component')
+		expect(await type('/a')).toBeNull()
+		app = async () => stored('x', { 'Content-Type': 'text/plain' })
+		expect(await type('/RSC/R/a.txt')).toBe('text/plain')
+	})
+})
