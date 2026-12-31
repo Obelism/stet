@@ -18,6 +18,8 @@ npm run dev
 
 `pnpm create`, `yarn create` and `bun create` work too. In an empty folder, give `.` as the name. Open `http://localhost:3000`: there is a static page, and a cached one that reads data through `defineData`. Under `waku dev` nothing is cached: every request renders.
 
+In a terminal it asks which Cloudflare setup you want. **Wrangler** is recommended, and this page follows it. **Cloudflare CLI** is experimental: it uses `cloudflare.config.ts` and version 2 of the Cloudflare Vite plugin. There you log in with `npx cf auth login`, and `npm run deploy` stays the same. Add `-- --cloudflare 1` or `-- --cloudflare 2` to choose without the question.
+
 Three files set it up.
 
 | File             | What is in it                                        |
@@ -38,6 +40,18 @@ npm run deploy
 ```
 
 The first deploy creates the KV namespace that keeps a copy of your data. Open `/cached` on the address it prints and reload: the time stays for about a minute, as the page comes from the cache. For the first seconds of a new Worker, pages may render without the cache.
+
+## Add it to an existing app
+
+In the folder of your Waku app, with your work committed:
+
+```sh
+npm create @obelism/stet@latest adopt
+```
+
+It shows what has to change and asks before it does anything. Then it installs, writes the files and builds, and prints how to undo that. It never commits or runs a deploy script. Nothing is cached until you turn it on, page by page. On Windows, use WSL.
+
+[Add Stet to an existing app](https://github.com/Obelism/stet/blob/main/docs/existing-app.md) explains each step.
 
 ## By hand
 
