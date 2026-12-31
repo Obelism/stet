@@ -30,9 +30,11 @@ npm create @obelism/stet@latest adopt
 
 It reads the app and shows what has to change to use Stet: what to install, the changes to
 `waku.config.ts` and the Cloudflare config, a `src/stet.ts` that caches nothing yet, and what to look
-at yourself. It parses your files and does not run them. It changes and installs nothing: this version
-can't apply the plan yet. [Add Stet to an existing app](https://github.com/Obelism/stet/blob/main/docs/existing-app.md)
+at yourself. It changes and installs nothing: this version can't apply the plan yet.
+
+Your files are parsed, not run. The parser is the Vite installed in your app or its workspace, so that
+package is run. Strings of your own are printed as `…`, as they may be secrets. [Add Stet to an existing app](https://github.com/Obelism/stet/blob/main/docs/existing-app.md)
 explains every step.
 
-Install your dependencies first, as it uses the app's own Vite. An app without a Cloudflare setup gets
+Install your dependencies first. An app without a Cloudflare setup gets
 the same question as a new one, or `-- --cloudflare 1|2`. An app with one keeps it.

@@ -31,7 +31,9 @@ export default defineConfig({ vite: stet() })
 ```
 
 `stet()` adds the Cloudflare Vite plugin. Remove your own `cloudflare()` call.
-Pass your other Vite plugins as `stet({ plugins: [react()] })`.
+Pass your other Vite plugins as `stet({ plugins: [react()] })`. `waku dev` then
+runs in workerd with your bindings, so also remove a plugin that stands in for
+them there.
 
 A build with a binding that only exists remotely, such as `AI`, connects to
 Cloudflare. Without a login it fails. Use `stet({ remoteBindings: false })` to

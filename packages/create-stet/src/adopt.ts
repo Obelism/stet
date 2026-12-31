@@ -3,9 +3,21 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { find } from './adopt-find.ts'
-import { onStet, plan, setupOf } from './adopt-plan.ts'
-import { format } from './adopt-print.ts'
+import { onStet, plan, Refusal, setupOf, type Options } from './adopt-plan.ts'
+import { format, formatReasons } from './adopt-print.ts'
 import type { CloudflarePlugin, Versions } from './scaffold.ts'
+
+function planned(found: Parameters<typeof plan>[0], options: Options) {
+	try {
+		return plan(found, options)
+	} catch (error) {
+		if (!(error instanceof Refusal)) {
+			throw error
+		}
+		const [first] = error.message.split('\n')
+		throw new Error([first, formatReasons(error.reasons)].join('\n'), { cause: error })
+	}
+}
 
 /** @returns What to print. */
 export async function adopt(
@@ -34,7 +46,7 @@ export async function adopt(
 		)
 	}
 	const setup = existing ?? cloudflare ?? (await ask?.())
-	const result = plan(found, {
+	const result = planned(found, {
 		cloudflare: setup,
 		versions,
 		templates: {

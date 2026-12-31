@@ -1,5 +1,5 @@
 // Small apps to adopt, written to a folder.
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -135,7 +135,7 @@ export async function snapshot(folder: string) {
 			.map((entry) => join(entry.parentPath, entry.name))
 			.sort()
 			.map(async (path) => {
-				const info = await stat(path)
+				const info = await lstat(path)
 				return [
 					relative(folder, path),
 					info.mtimeMs,

@@ -1,12 +1,12 @@
 // Reads what is in the app. Its code is parsed, never run.
 
 import { existsSync } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import { createRequire, findPackageJSON } from 'node:module'
-import { basename, dirname, join, relative, sep } from 'node:path'
+import { basename, dirname, join, posix, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Sources } from './adopt-notes.ts'
-import { literal, propertyOf, type Parse } from './adopt-source.ts'
+import { literal, parseModule, propertyOf, type Parse } from './adopt-source.ts'
 import { readWakuConfig, usesStet } from './adopt-waku-config.ts'
 
 export type Manifest = {
@@ -37,6 +37,12 @@ export type Found = {
 	adapter?: string
 	cloudflare?: File & { kind: 'wrangler' | 'toml' | 'v2' }
 	sources: Sources
+	/** Files adopt could write that are reached through a symbolic link. */
+	links: Set<string>
+	/** The files that start with a byte order mark, which is taken off. */
+	boms: Set<string>
+	/** A local file of the Waku config that uses the Cloudflare plugin. */
+	wrapper?: string
 	/** `.gitignore` of the app, and whether it or one above lists `.cloudflare`. */
 	gitignore?: string
 	ignoresCloudflare: boolean
@@ -55,7 +61,24 @@ export const PACKAGES = [
 	'cf',
 ]
 
-const read = (path: string) => readFile(path, 'utf8').catch(() => undefined)
+const BOM = '\uFEFF'
+const read = (path: string) =>
+	readFile(path, 'utf8').then(
+		(code) => (code.startsWith(BOM) ? code.slice(1) : code),
+		() => undefined,
+	)
+
+/** Whether the file, or a folder of the app it is in, is a symbolic link. */
+async function isLinked(root: string, path: string) {
+	const parts = path.split('/')
+	for (let index = 0; index < parts.length; index++) {
+		const stats = await lstat(join(root, ...parts.slice(0, index + 1))).catch(() => undefined)
+		if (stats?.isSymbolicLink()) {
+			return true
+		}
+	}
+	return false
+}
 
 function packageFile(name: string, root: string) {
 	try {
@@ -124,21 +147,61 @@ async function sourcesOf(root: string, srcDir: string) {
 	return sources
 }
 
-/** `parseSync` of the Vite that the app, or else its Waku, resolves. */
-async function parser(root: string) {
-	const waku = packageFile('waku', root)
-	for (const from of [join(root, 'package.json'), waku]) {
-		if (!from) {
+/**
+ * `parseSync` of the app's installed Vite, which this runs. It is taken from the
+ * app, its workspace, or next to its Waku, never from a folder above those.
+ */
+async function parser(root: string, top: string) {
+	const folders = [root]
+	while (folders.at(-1) !== top) {
+		folders.push(dirname(folders.at(-1)!))
+	}
+	const places = folders.map((folder) => join(folder, 'node_modules'))
+	const waku = places.map((place) => join(place, 'waku')).find((path) => existsSync(path))
+	if (waku) {
+		const real = await realpath(waku)
+		places.push(join(real, 'node_modules'), dirname(real))
+	}
+	for (const place of places) {
+		const file = join(place, 'vite/package.json')
+		if (!existsSync(file)) {
 			continue
 		}
 		try {
-			const path = createRequire(from).resolve('vite')
+			const path = createRequire(file).resolve('vite')
 			const vite = (await import(pathToFileURL(path).href)) as { parseSync?: Parse }
 			if (vite.parseSync) {
 				return vite.parseSync
 			}
 		} catch {
-			// Not there
+			// Not one that can be used
+		}
+	}
+}
+
+/** The first local file the config imports, however far, that names the plugin. */
+async function wrapperOf(root: string, parse: Parse, entry: File) {
+	const seen = new Set<string>()
+	const queue = [entry]
+	for (const { path, code } of queue) {
+		for (const statement of parseModule(parse, path, code)?.body ?? []) {
+			const from = statement.source?.value as string | undefined
+			if (!from?.startsWith('.')) {
+				continue
+			}
+			const base = posix.join(posix.dirname(path), from)
+			for (const extension of ['', '.ts', '.tsx', '.js', '.mjs', '/index.ts', '/index.js']) {
+				const next = base + extension
+				const found = seen.has(next) ? undefined : await read(join(root, next))
+				if (found !== undefined) {
+					seen.add(next)
+					if (found.includes('@cloudflare/vite-plugin')) {
+						return next
+					}
+					queue.push({ path: next, code: found })
+					break
+				}
+			}
 		}
 	}
 }
@@ -160,7 +223,7 @@ export async function find(root: string): Promise<Found> {
 		)
 	}
 	const { manager, workspace } = await setup(root, manifest)
-	const parse = await parser(root)
+	const parse = await parser(root, workspace ? join(root, workspace.path) : root)
 	if (!parse || !packageFile('waku', root)) {
 		throw new Error(
 			`The dependencies are not installed, and the app's files are read with its own Vite. Run ${manager} install, then this again.`,
@@ -175,9 +238,24 @@ export async function find(root: string): Promise<Found> {
 		}
 	}
 
+	const boms = new Set<string>()
+	const links = new Set<string>()
+	/** A file that adopt may write. */
+	const own = async (path: string) => {
+		if (await isLinked(root, path)) {
+			links.add(path)
+		}
+		const raw = await readFile(join(root, path), 'utf8').catch(() => undefined)
+		if (raw?.startsWith(BOM)) {
+			boms.add(path)
+		}
+		return raw === undefined ? undefined : raw.replace(BOM, '')
+	}
+	await own('package.json')
+
 	let wakuConfig: File | undefined
 	for (const path of ['waku.config.ts', 'waku.config.js']) {
-		const code = await read(join(root, path))
+		const code = await own(path)
 		if (code !== undefined) {
 			wakuConfig = { path, code }
 			break
@@ -216,7 +294,7 @@ export async function find(root: string): Promise<Found> {
 		['wrangler.jsonc', 'wrangler'],
 		['wrangler.toml', 'toml'],
 	] as const) {
-		const code = await read(join(root, path))
+		const code = await own(path)
 		if (code !== undefined) {
 			cloudflare = { path, kind, code }
 			break
@@ -229,7 +307,17 @@ export async function find(root: string): Promise<Found> {
 		ignoresCloudflare ||= !!code && /^\/?(\*\*\/)?\.cloudflare\/?\s*$/m.test(code)
 	}
 
+	await own(posix.join(srcDir, 'stet.ts'))
+	// A linked one is not read: it would be shown
+	const gitignore = (await isLinked(root, '.gitignore')) ? undefined : await own('.gitignore')
+	if (await isLinked(root, '.gitignore')) {
+		links.add('.gitignore')
+	}
+
 	return {
+		links,
+		boms,
+		wrapper: wakuConfig && (await wrapperOf(root, parse, wakuConfig)),
 		folder: basename(root),
 		manifest,
 		manifestCode,
@@ -242,7 +330,7 @@ export async function find(root: string): Promise<Found> {
 		adapter,
 		cloudflare,
 		sources: await sourcesOf(root, srcDir),
-		gitignore: await read(join(root, '.gitignore')),
+		gitignore,
 		ignoresCloudflare,
 		parse,
 	}

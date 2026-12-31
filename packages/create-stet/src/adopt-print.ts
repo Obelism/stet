@@ -1,135 +1,142 @@
 // The plan as text for a terminal.
 
-import { parseJsonc, walk, keyOf, type Parse } from './adopt-source.ts'
 import type { Plan, Step } from './adopt-plan.ts'
+import { redact, type Parse } from './adopt-source.ts'
 
-const SECRET =
-	/((?:token|secret|password|api_?key|connectionString)\w*["']?\s*[:=]\s*)(["'`])(?:(?!\2).)+\2/gi
+/** What a terminal would act on, and passwords in addresses. */
+const clean = (line: string) =>
+	line.replace(/[^\P{Cc}\t]|[\p{Cf}\p{Zl}\p{Zp}]/gu, '').replace(/\/\/[^/\s@'"]+@/g, '//…@')
 
-const hide = (line: string) => line.replace(SECRET, '$1$2…$2')
+type Line = { sign: ' ' | '-' | '+'; old: number; new: number }
 
-/** The lines of a config that hold values of `vars`. */
-function varLines(parse: Parse, code: string) {
-	const lines = new Set<number>()
-	const root = parseJsonc(parse, code)
-	walk(root, (node) => {
-		if (node.type === 'Property' && keyOf(node) === 'vars') {
-			const line = (at: number) => code.slice(0, at).split('\n').length - 1
-			for (let index = line(node.value.start); index <= line(node.value.end); index++) {
-				lines.add(index)
+/**
+ * Myers' diff, whose memory grows with the number of changes and not with the
+ * length of the files.
+ */
+export function compare(before: string[], after: string[]) {
+	const trace: Map<number, number>[] = []
+	const reach = new Map([[1, 0]])
+	const down = (at: Map<number, number>, k: number, d: number) =>
+		k === -d || (k !== d && at.get(k - 1)! < at.get(k + 1)!)
+	search: for (let d = 0; ; d++) {
+		trace.push(new Map(reach))
+		for (let k = -d; k <= d; k += 2) {
+			let x = down(reach, k, d) ? reach.get(k + 1)! : reach.get(k - 1)! + 1
+			while (x < before.length && x - k < after.length && before[x] === after[x - k]) {
+				x++
 			}
-		}
-	})
-	return lines
-}
-
-/** Without the values, keys and layout stay. */
-const hideValue = (line: string) => line.replace(/(:\s*)("(?:[^"\\]|\\.)*"|[\w.+-]+)/g, '$1"…"')
-
-type Line = { sign: ' ' | '-' | '+'; text: string; old: number; new: number }
-
-function compare(before: string[], after: string[]) {
-	// Lengths of the longest common subsequence, from the end
-	const common = Array.from({ length: before.length + 1 }, () =>
-		Array.from({ length: after.length + 1 }, () => 0),
-	)
-	for (let i = before.length - 1; i >= 0; i--) {
-		for (let j = after.length - 1; j >= 0; j--) {
-			common[i]![j] =
-				before[i] === after[j]
-					? common[i + 1]![j + 1]! + 1
-					: Math.max(common[i + 1]![j]!, common[i]![j + 1]!)
+			reach.set(k, x)
+			if (x >= before.length && x - k >= after.length) {
+				break search
+			}
 		}
 	}
 	const lines: Line[] = []
-	for (let i = 0, j = 0; i < before.length || j < after.length;) {
-		if (before[i] === after[j] && i < before.length && j < after.length) {
-			lines.push({ sign: ' ', text: before[i]!, old: i++, new: j++ })
-		} else if (
-			i < before.length &&
-			(j === after.length || common[i + 1]![j]! >= common[i]![j + 1]!)
-		) {
-			lines.push({ sign: '-', text: before[i]!, old: i++, new: j })
-		} else {
-			lines.push({ sign: '+', text: after[j]!, old: i, new: j++ })
+	let x = before.length
+	let y = after.length
+	for (let d = trace.length - 1; d >= 0; d--) {
+		const at = trace[d]!
+		const added = down(at, x - y, d)
+		const from = added ? x - y + 1 : x - y - 1
+		const fromX = at.get(from)!
+		while (x > fromX && y > fromX - from) {
+			lines.push({ sign: ' ', old: --x, new: --y })
+		}
+		if (d) {
+			lines.push(added ? { sign: '+', old: x, new: --y } : { sign: '-', old: --x, new: y })
 		}
 	}
-	return lines
+	return lines.reverse()
 }
 
-const split = (code: string) => code.replace(/\r?\n$/, '').split(/\r?\n/)
+const split = (code: string) =>
+	code
+		.replace(/^\uFEFF/, '')
+		.replace(/\r?\n$/, '')
+		.split(/\r?\n/)
 
-/** A unified diff with two lines around each change. */
-export function diff(step: Extract<Step, { type: 'file' }>, parse?: Parse, context = 2) {
-	const before = step.before === undefined ? [] : split(step.before)
-	const lines = compare(before, split(step.after))
-	if (parse && /(^|\/)wrangler\.jsonc?$/.test(step.path) && step.before !== undefined) {
-		const hidden = { old: varLines(parse, step.before), new: varLines(parse, step.after) }
-		for (const line of lines) {
-			if (line.sign === '+' ? hidden.new.has(line.new) : hidden.old.has(line.old)) {
-				line.text = hideValue(line.text)
-			}
-		}
-	}
+/** A unified diff with two lines around each change. Values of the app are `…`. */
+export function diff(step: Extract<Step, { type: 'file' }>, parse: Parse, context = 2) {
+	const after = split(step.after)
+	// A new file is all adopt's own
 	if (step.before === undefined) {
-		return lines.map(({ text }) => `+${hide(text)}`)
+		return after.map((line) => `+${line}`)
 	}
-	const shown = lines.map((_, index) =>
+	const before = split(step.before)
+	const lines = compare(before, after)
+	const shown = [step.before, step.after].map((code) => {
+		const safe = redact(parse, step.path, code.replace(/^\uFEFF/, ''))
+		return safe === undefined ? undefined : split(safe)
+	})
+	// Lines added to a .gitignore are adopt's own. Of other files nothing is shown
+	// that could not be read
+	const ours = step.path === '.gitignore'
+	const text = (line: Line) =>
+		line.sign === '+'
+			? (shown[1]?.[line.new] ?? (ours ? after[line.new]! : '…'))
+			: (shown[0]?.[line.old] ?? '…')
+
+	const near = lines.map((_, index) =>
 		lines.slice(Math.max(0, index - context), index + context + 1).some(({ sign }) => sign !== ' '),
 	)
 	const output: string[] = []
 	lines.forEach((line, index) => {
-		if (!shown[index]) {
+		if (!near[index]) {
 			return
 		}
-		if (!shown[index - 1]) {
+		if (!near[index - 1]) {
 			let end = index
-			while (shown[end]) {
+			while (near[end]) {
 				end++
 			}
 			const hunk = lines.slice(index, end)
 			const count = (other: '-' | '+') => hunk.filter(({ sign }) => sign !== other).length
 			output.push(`@@ -${line.old + 1},${count('+')} +${line.new + 1},${count('-')} @@`)
 		}
-		output.push(`${line.sign}${hide(line.text)}`)
+		output.push(`${line.sign}${text(line)}`)
 	})
 	return output
 }
 
-const indent = (text: string, by: string) =>
-	text
-		.split('\n')
-		.map((line) => (line ? by + line : ''))
-		.join('\n')
-
 const quote = (argument: string) =>
 	/^[\w@./=:-]+$/.test(argument) ? argument : `'${argument.replaceAll("'", "'\\''")}'`
 
-export function format(plan: Plan, parse?: Parse) {
-	const out = [...plan.found]
+export const formatReasons = (reasons: string[]) =>
+	reasons.map((reason) => `- ${clean(reason)}`).join('\n')
+
+export function format(plan: Plan, parse: Parse) {
+	const out: string[] = []
+	/** Every line of the output goes through here. */
+	const print = (text = '', indent = '') => out.push(text && indent + clean(text))
+
+	plan.found.forEach((line) => print(line))
 	for (const warning of plan.warnings) {
-		out.push('', `WARNING: ${warning}`)
+		print()
+		print(`WARNING: ${warning}`)
 	}
-	out.push('', 'Steps')
+	print()
+	print('Steps')
 	plan.steps.forEach((step, index) => {
-		out.push('', `${index + 1}. ${step.title}`)
-		out.push(...step.details.map((detail) => `   ${detail}`))
+		print()
+		print(`${index + 1}. ${step.title}`)
+		step.details.forEach((detail) => print(detail, '   '))
 		const body =
 			step.type === 'run'
 				? step.commands.map((command) => command.map(quote).join(' '))
 				: diff(step, parse)
-		out.push(indent(body.join('\n'), '     '))
+		body.forEach((line) => print(line, '     '))
 	})
 	if (plan.notes.length) {
-		out.push('', 'For you to look at')
-		for (const note of plan.notes) {
-			out.push('', `- ${indent(hide(note), '  ').slice(2)}`)
+		print()
+		print('For you to look at')
+		for (const { text, block } of plan.notes) {
+			print()
+			print(`- ${text}`)
+			block?.split('\n').forEach((line) => print(line, '    '))
 		}
 	}
-	out.push(
-		'',
-		"Nothing was changed. This version only shows the plan, it can't apply it yet.",
-		'By hand: https://github.com/Obelism/stet/blob/main/docs/existing-app.md',
-	)
+	print()
+	print("Nothing was changed. This version only shows the plan, it can't apply it yet.")
+	print('By hand: https://github.com/Obelism/stet/blob/main/docs/existing-app.md')
 	return out.join('\n')
 }

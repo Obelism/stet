@@ -1,24 +1,26 @@
 // Turns what was found into what has to change.
 
 import { posix } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import {
-	changeToml,
 	changeWorkerConfig,
 	changeWrangler,
+	tomlChange,
 	type CloudflareChange,
 	type Settings,
 } from './adopt-cloudflare.ts'
 import type { Found } from './adopt-find.ts'
 import {
+	cachingNote,
 	docs,
 	middlewareNotes,
 	ownFile,
-	pageNotes,
 	serverNotes,
 	some,
 	workerNotes,
+	type Note,
 } from './adopt-notes.ts'
-import { apply, insertItem, parseJsonc, propertyOf, unwrap } from './adopt-source.ts'
+import { apply, insertItem, literal, parseJsonc, propertyOf, unwrap } from './adopt-source.ts'
 import { changeWakuConfig, readWakuConfig, usesStet } from './adopt-waku-config.ts'
 import type { CloudflarePlugin, Versions } from './scaffold.ts'
 
@@ -33,7 +35,19 @@ export type Plan = {
 	warnings: string[]
 	steps: Step[]
 	/** The most important first. */
-	notes: string[]
+	notes: Note[]
+}
+
+/** Why there is no plan. */
+export class Refusal extends Error {
+	readonly reasons: string[]
+
+	constructor(reasons: string[]) {
+		super(
+			`Stet can't work with this app as it is. Change this first, then run it again:\n${reasons.map((reason) => `- ${reason}`).join('\n')}`,
+		)
+		this.reasons = reasons
+	}
 }
 
 /** The files of a new app that an existing one can lack. */
@@ -82,6 +96,10 @@ const ADD = {
 	bun: { add: ['bun', 'add'], dev: '-d', exact: '--exact' },
 }
 
+/** A declared version as shown: an address may carry a password. */
+const version = (declared: string) =>
+	/^((catalog|workspace|npm):)?[\w@./^~>=<*| +-]*$/.test(declared) ? declared : '…'
+
 function dependencies(found: Found, setup: CloudflarePlugin, versions: Versions) {
 	const { manifest, installed, manager, workspace } = found
 	const needed = { ...versions.dependencies, ...versions.devDependencies }
@@ -113,13 +131,13 @@ function dependencies(found: Found, setup: CloudflarePlugin, versions: Versions)
 		}
 		if (shared) {
 			elsewhere.push(
-				`${name} is "${declared}" here, so its version is set in ${workspace?.catalog ?? 'the workspace root'}: make it ${range} there.`,
+				`${name} is "${version(declared)}" here, so its version is set in ${workspace?.catalog ?? 'the workspace root'}: make it ${range} there.`,
 			)
 			continue
 		}
 		const isDev = declared ? !manifest.dependencies?.[name] : development.includes(name)
 		add[isDev ? 1 : 0].push(`${name}@${range}`)
-		details.push(declared ? `${name} ${declared} -> ${range}` : `${name} ${range} (new)`)
+		details.push(declared ? `${name} ${version(declared)} -> ${range}` : `${name} ${range} (new)`)
 	}
 	const { add: command, dev, exact } = ADD[manager]
 	const commands = [
@@ -169,66 +187,72 @@ import { defineConfig } from 'waku/config'
 export default defineConfig({ vite: stet() })
 `
 
-/** Changes to the deploy script, and what else to look at. */
+/** The deploy script, when there is none, and what else to look at. */
 function scripts(found: Found, setup: CloudflarePlugin) {
 	const all = Object.entries(found.manifest.scripts ?? {})
-	const notes: string[] = []
+	const notes: Note[] = []
 	let step: Step | undefined
 	const deploy =
 		setup === 1 ? 'waku build && wrangler deploy' : 'waku build && cf deploy --prebuilt'
 	if (!all.some(([name, script]) => name === 'deploy' || /(wrangler|cf) deploy/.test(script))) {
-		const root = parseJsonc(found.parse, found.manifestCode)!
-		const existing = unwrap(propertyOf(root, 'scripts')?.value)
-		const after = apply(
-			found.manifestCode,
-			existing
-				? insertItem(found.manifestCode, existing, `"deploy": "${deploy}"`)
-				: insertItem(found.manifestCode, root, `"scripts": {\n\t"deploy": "${deploy}"\n}`),
-		)
-		step = {
-			type: 'file',
-			title: 'Add a deploy script to package.json',
-			details: [],
-			path: 'package.json',
-			before: found.manifestCode,
-			after,
+		const after = withDeploy(found, deploy)
+		if (after === undefined) {
+			notes.push({
+				text: 'package.json: add a script to deploy with:',
+				block: `"deploy": "${deploy}"`,
+			})
+		} else {
+			step = {
+				type: 'file',
+				title: 'Add a deploy script to package.json',
+				details: [],
+				path: 'package.json',
+				before: found.manifestCode,
+				after,
+			}
 		}
 	}
-	const after = all.filter(([, script]) =>
+	const more = all.filter(([, script]) =>
 		/waku build\s*&&(?!\s*(?:wrangler (?:deploy|dev|versions)|cf deploy|vite preview)\b)/.test(
 			script,
 		),
 	)
-	if (after.length) {
-		notes.push(
-			`Scripts that run more after \`waku build\` (${some(after.map(([name]) => name))}): the build writes dist/server and its wrangler.json differently now, so check or drop those steps.`,
-		)
-	}
-	// Those with a config of another Worker are left alone
-	const wrangler = all.filter(([, script]) =>
-		(script.match(/wrangler (?:deploy|versions upload)[^&|;]*/g) ?? []).some((command) => {
-			const config = /(?:--config|-c)[ =](\S+)/.exec(command)?.[1]
-			return config ? /^(\.\/)?wrangler\.(jsonc?|toml)$/.test(config) : /--env|-e /.test(command)
-		}),
-	)
-	if (setup === 1 && wrangler.length) {
-		notes.push(
-			`${some(wrangler.map(([name]) => name))}: deploy what the build wrote, without --config, and build with CLOUDFLARE_ENV=<name> instead of --env.`,
-		)
+	if (more.length) {
+		notes.push({
+			text: `Scripts that run more after \`waku build\` (${some(more.map(([name]) => name))}): the build writes dist/server and its wrangler.json differently now, so check or drop those steps.`,
+		})
 	}
 	return { step, notes }
 }
 
-function settingsNotes(settings: Settings, setup: CloudflarePlugin) {
-	const notes: string[] = []
+/** package.json with a deploy script, checked to hold nothing else that is new. */
+function withDeploy({ parse, manifestCode }: Found, deploy: string) {
+	try {
+		const { node, comments } = parseJsonc(parse, manifestCode)!
+		const existing = unwrap(propertyOf(node, 'scripts')?.value)
+		const after = apply(
+			manifestCode,
+			existing
+				? insertItem(manifestCode, comments, existing, `"deploy": "${deploy}"`)
+				: insertItem(manifestCode, comments, node, `"scripts": {\n\t"deploy": "${deploy}"\n}`),
+		)
+		const expected = literal(node) as { scripts?: Record<string, string> }
+		expected.scripts = { ...expected.scripts, deploy }
+		return isDeepStrictEqual(JSON.parse(after), expected) ? after : undefined
+	} catch {
+		return
+	}
+}
+
+function settingsNotes(settings: Settings) {
+	const notes: Note[] = []
 	const ignored = ['no_bundle', 'rules', 'build'].filter((key) => settings[key] !== undefined)
 	if (ignored.length) {
-		notes.push(
-			`Remove ${ignored.join(', ')} from the Cloudflare config: the build ignores them.${settings.build?.command ? ' Run what build.command did from your package.json scripts.' : ''}`,
-		)
+		notes.push({
+			text: `Remove ${ignored.join(', ')} from the Cloudflare config: the build ignores them.${settings.build?.command ? ' Run what build.command did from your package.json scripts.' : ''}`,
+		})
 	}
 	const remote: string[] = []
-	const local: string[] = []
 	for (const [key, value] of Object.entries<Settings>(settings)) {
 		for (const item of Array.isArray(value) ? value : [value]) {
 			const name = item?.binding ?? item?.name
@@ -237,30 +261,23 @@ function settingsNotes(settings: Settings, setup: CloudflarePlugin) {
 			}
 		}
 	}
-	for (const binding of Array.isArray(settings.hyperdrive) ? settings.hyperdrive : []) {
-		if (!binding.localConnectionString) {
-			local.push(binding.binding)
-		}
-	}
 	if (remote.length) {
-		notes.push(
-			`${some(remote)} ${remote.length > 1 ? 'are' : 'is'} remote, so the build and \`waku dev\` need a Cloudflare login. Without one, use stet({ remoteBindings: false }).`,
-		)
+		notes.push({
+			text: `${some(remote)} ${remote.length > 1 ? 'are' : 'is'} remote, so the build and \`waku dev\` need a Cloudflare login. Without one, use stet({ remoteBindings: false }).`,
+		})
 	}
+	const local = (Array.isArray(settings.hyperdrive) ? settings.hyperdrive : [])
+		.filter((binding) => !binding.localConnectionString)
+		.map((binding) => String(binding.binding))
 	if (local.length) {
-		notes.push(
-			`Hyperdrive ${some(local)} needs a database for \`waku dev\` and the build: set localConnectionString, or CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<binding>.`,
-		)
-	}
-	if (setup === 1 && settings.previews) {
-		notes.push(
-			'`previews` inherits no bindings, and Stet adds its own at the top level only. If you use previews, repeat `version_metadata` and the two `durable_objects` bindings (RATE_LIMITER, REVALIDATOR) there.',
-		)
+		notes.push({
+			text: `Hyperdrive ${some(local)} needs a database for \`waku dev\` and the build: set localConnectionString, or CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<binding>.`,
+		})
 	}
 	if (settings.placement) {
-		notes.push(
-			`With \`placement\` a cache hit travels to that region too. Remove it, or accept that: ${docs('6-other-settings')}`,
-		)
+		notes.push({
+			text: `With \`placement\` a cache hit travels to that region too. Remove it, or accept that: ${docs('6-other-settings')}`,
+		})
 	}
 	return notes
 }
@@ -272,7 +289,7 @@ export function plan(found: Found, options: Options): Plan {
 	const dirs = { srcDir, distDir }
 	const versions = options.versions[setup]
 	const steps: Step[] = []
-	const manual: string[] = []
+	const manual: Note[] = []
 	const conflicts: string[] = []
 
 	const installedPlugin = found.installed['@cloudflare/vite-plugin']
@@ -289,7 +306,7 @@ export function plan(found: Found, options: Options): Plan {
 	const meant = !declared || /^(catalog|workspace):/.test(declared) ? current : declared
 	if (meant !== waku) {
 		warnings.push(
-			`Stet works with waku ${waku} only, and this app has ${meant}. The app is moved to exactly that version, and may need changes of its own for it.`,
+			`Stet works with waku ${waku} only, and this app has ${version(meant)}. The app is moved to exactly that version, and may need changes of its own for it.`,
 		)
 	}
 
@@ -301,14 +318,14 @@ export function plan(found: Found, options: Options): Plan {
 	if (installs.step) {
 		steps.push(installs.step)
 	}
-	manual.push(...installs.elsewhere)
+	manual.push(...installs.elsewhere.map((text) => ({ text })))
 
 	const config = found.wakuConfig
 	if (!config) {
 		const path = 'waku.config.ts'
 		steps.push({ type: 'file', title: `Create ${path}`, details: [], path, after: NEW_WAKU_CONFIG })
 	} else {
-		const change = changeWakuConfig(parse, config.path, config.code)
+		const change = changeWakuConfig(parse, config.path, config.code, found.wrapper)
 		if (change.kind === 'edit') {
 			steps.push({
 				type: 'file',
@@ -319,31 +336,21 @@ export function plan(found: Found, options: Options): Plan {
 				after: change.code,
 			})
 			if (change.spreads.length) {
-				manual.push(
-					`Check that ${some(change.spreads)} in ${config.path} adds no cloudflare() plugin: stet() already does.`,
-				)
+				manual.push({
+					text: `Check that ${some(change.spreads)} in ${config.path} adds no cloudflare() plugin: stet() already does.`,
+				})
 			}
 		} else if (change.kind === 'manual') {
-			manual.push(`Change ${config.path} yourself, as ${change.reason}:\n\n${change.snippet}`)
+			manual.push({
+				text: `Change ${config.path} yourself, as ${change.reason}. Strings are shown as …, keep yours:`,
+				block: change.snippet,
+			})
 		}
 		if (/process\.env(\.\w+|\[[^\]]+\])\s*(\?\?|\|\|)?=(?!=)/.test(config.code)) {
-			manual.push(
-				`${config.path} sets process.env. Pages are now built in workerd, which sees that only with CLOUDFLARE_INCLUDE_PROCESS_ENV=true in the build script.`,
-			)
+			manual.push({
+				text: `${config.path} sets process.env, which pages built ahead don't see, as they render in workerd. Add CLOUDFLARE_INCLUDE_PROCESS_ENV=true to the build.`,
+			})
 		}
-		const standIns = [...config.code.matchAll(/\b(\w*(?:cloudflare|binding)\w*)\(/gi)]
-			.map(([, name]) => name!)
-			.filter((name) => name !== 'cloudflare')
-		if (standIns.length) {
-			manual.push(
-				`${config.path} calls ${some([...new Set(standIns)])}: if that stands in for Cloudflare in \`waku dev\`, remove it, as stet() runs the app in workerd with its bindings.`,
-			)
-		}
-	}
-	if (found.adapter && !/adapters\/(cloudflare|default)$/.test(found.adapter)) {
-		manual.push(
-			"Remove `unstable_adapter` from the Waku config: Stet uses Waku's Cloudflare adapter.",
-		)
 	}
 
 	let change: CloudflareChange | undefined
@@ -352,7 +359,7 @@ export function plan(found: Found, options: Options): Plan {
 			cloudflare.kind === 'v2'
 				? changeWorkerConfig(parse, cloudflare.code, dirs)
 				: cloudflare.kind === 'toml'
-					? changeToml(cloudflare.code, dirs)
+					? tomlChange(cloudflare.path)
 					: changeWrangler(parse, cloudflare.path, cloudflare.code, dirs)
 		if (!change) {
 			throw new Error(`${cloudflare.path} can't be read. Fix it, then run this again.`)
@@ -368,7 +375,7 @@ export function plan(found: Found, options: Options): Plan {
 				after: change.code,
 			})
 		}
-		manual.push(...change.manual.map((note) => `${cloudflare.path}: ${note}`))
+		manual.push(...change.notes)
 	} else {
 		const path = setup === 2 ? 'cloudflare.config.ts' : 'wrangler.jsonc'
 		const name = workerName(found.manifest, found.folder)
@@ -385,9 +392,7 @@ export function plan(found: Found, options: Options): Plan {
 	const worker = workerNotes(parse, sources, dirs, settings)
 	conflicts.push(...worker.conflicts)
 	if (conflicts.length) {
-		throw new Error(
-			`Stet can't work with this app as it is. Change this first, then run it again:\n${[...new Set(conflicts)].map((conflict) => `- ${conflict}`).join('\n')}`,
-		)
+		throw new Refusal([...new Set(conflicts)])
 	}
 
 	const stet = ownFile(sources, srcDir, 'stet')
@@ -401,45 +406,58 @@ export function plan(found: Found, options: Options): Plan {
 			after: stetTs,
 		})
 	} else if (!sources.get(stet)!.includes('@obelism/stet')) {
-		manual.push(`${stet} is read as Stet's settings. Move yours to another name.`)
+		manual.push({ text: `${stet} is read as Stet's settings. Move yours to another name.` })
 	}
 	if (setup === 2 && !found.ignoresCloudflare) {
 		const before = found.gitignore
+		const eol = before?.includes('\r\n') ? '\r\n' : '\n'
 		steps.push({
 			type: 'file',
 			title: `${before === undefined ? 'Create' : 'Change'} .gitignore`,
 			details: [],
 			path: '.gitignore',
 			before,
-			after: `${before ?? ''}${before && !before.endsWith('\n') ? '\n' : ''}.cloudflare\n`,
+			after: `${before ?? ''}${before && !before.endsWith('\n') ? eol : ''}.cloudflare${eol}`,
 		})
 	}
 
-	const nodeImports = !cloudflare && [...sources].filter(([, code]) => /from ['"]node:/.test(code))
 	const notes = [
 		...manual,
 		...worker.notes,
 		...serverNotes(parse, sources, srcDir),
 		...script.notes,
-		...settingsNotes(settings, setup),
-		...(nodeImports && nodeImports.length
-			? [
-					`${some(nodeImports.map(([path]) => path))} import node: modules. Workers need the compatibility flag nodejs_compat for most of them.`,
-				]
-			: []),
+		...settingsNotes(settings),
 		...middlewareNotes(sources, srcDir),
-		...pageNotes(parse, sources, srcDir),
+		cachingNote(sources, srcDir),
 	]
+
+	// Writing through a link would change a file that may not be the app's
+	const writable = steps.filter((step) => {
+		if (step.type !== 'file' || !found.links.has(step.path)) {
+			return true
+		}
+		notes.unshift({
+			text: `${step.path} is a symbolic link, or in a linked folder, so it is left alone. Make this change where it points: ${step.title.toLowerCase()}.`,
+		})
+		return false
+	})
+	for (const step of writable) {
+		// Kept at the start of the files that had one
+		if (step.type === 'file' && found.boms.has(step.path)) {
+			step.before = `\uFEFF${step.before}`
+			step.after = `\uFEFF${step.after}`
+		}
+	}
 
 	return {
 		found: [
-			`Waku ${meant}${meant === current ? '' : ` (installed: ${current})`}, ${found.manager}${found.workspace ? `, workspace at ${found.workspace.path}` : ''}, sources in ${srcDir}/`,
+			`Waku ${version(meant)}${meant === current ? '' : ` (installed: ${current})`}, ${found.manager}${found.workspace ? `, workspace at ${found.workspace.path}` : ''}, sources in ${srcDir}/`,
 			existing
 				? `Cloudflare: ${cloudflare!.path} (Vite plugin ${existing})`
 				: `Cloudflare: not set up yet, using Vite plugin ${setup}`,
 		],
 		warnings,
-		steps,
+		steps: writable,
 		notes,
 	}
 }

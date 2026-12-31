@@ -2,8 +2,11 @@
 // `fill-config-v2.ts` and `lifecycle.ts` of @obelism/stet.
 
 import { posix } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import type { Note } from './adopt-notes.ts'
 import {
 	apply,
+	hasDuplicateKeys,
 	insertItem,
 	literal,
 	parseJsonc,
@@ -11,12 +14,16 @@ import {
 	propertyOf,
 	removeItem,
 	unwrap,
-	type Node,
 	type Parse,
 } from './adopt-source.ts'
 
 export const CLASSES = ['RateLimiter', 'Revalidator']
-const BINDINGS: Record<string, string> = { RATE_LIMITER: 'RateLimiter', REVALIDATOR: 'Revalidator' }
+export const BINDINGS: Record<string, string> = {
+	RATE_LIMITER: 'RateLimiter',
+	REVALIDATOR: 'Revalidator',
+}
+/** The entrypoints whose cache is set, and how. */
+export const CACHED = { default: false, App: true, Data: true, Images: true }
 
 /** The parts of a Wrangler config, or of `worker` in `cloudflare.config.ts`. */
 export type Settings = Record<string, any>
@@ -27,7 +34,7 @@ export type CloudflareChange = {
 	/** What the edit does. */
 	changes: string[]
 	/** What has to be done by hand. */
-	manual: string[]
+	notes: Note[]
 	/** What `stet()` can't work with. */
 	conflicts: string[]
 	settings: Settings
@@ -40,13 +47,17 @@ export function isWakuMain(main: string, { srcDir, distDir }: Dirs) {
 	const path = posix.normalize(main)
 	return (
 		main === 'waku/server-entry' ||
-		new RegExp(`^waku\\.server(\\.[cm]?[jt]sx?)?$`).test(posix.relative(srcDir, path)) ||
+		/^waku\.server(\.[cm]?[jt]sx?)?$/.test(posix.relative(srcDir, path)) ||
 		path.startsWith(`${posix.normalize(distDir)}/`)
 	)
 }
 
 const list = (value: unknown) => (Array.isArray(value) ? value : [])
 const bindings = (config: Settings): Settings[] => list(config.durable_objects?.bindings)
+
+const isLive = (entry: Settings) =>
+	entry.type === 'durable-object' &&
+	[undefined, 'created', 'expecting-transfer'].includes(entry.state)
 
 /** Whether the config says the class exists, so that Cloudflare creates it. */
 function declared(config: Settings, name: string) {
@@ -84,16 +95,14 @@ function nextTag(migrations: Settings[]) {
 }
 
 const cacheConflict = (exports: Settings | undefined) =>
-	Object.entries({ default: false, App: true, Data: true, Images: true }).flatMap(
-		([name, enabled]) => {
-			const entry = exports?.[name]
-			return entry && (entry.type !== 'worker' || (entry.cache && entry.cache.enabled === !enabled))
-				? [
-						`"exports.${name}" has to be a worker with its cache ${enabled ? 'on' : 'off'}, or left out`,
-					]
-				: []
-		},
-	)
+	Object.entries(CACHED).flatMap(([name, enabled]) => {
+		const entry = exports?.[name]
+		return entry && (entry.type !== 'worker' || (entry.cache && entry.cache.enabled === !enabled))
+			? [
+					`"exports.${name}" has to be a worker with its cache ${enabled ? 'on' : 'off'}, or left out`,
+				]
+			: []
+	})
 
 const CACHE_OFF =
 	'"cache.enabled" is false, but Stet keeps pages, data and images in Workers Cache: remove "cache"'
@@ -123,10 +132,12 @@ function wranglerConflicts(config: Settings) {
 	return conflicts
 }
 
+const environments = (config: Settings) => Object.entries<Settings>(config.env ?? {})
+
 /** Every environment on its own, as the build fills the one it builds. */
 function allConflicts(config: Settings) {
 	const found = new Set(wranglerConflicts(config))
-	for (const [name, env] of Object.entries<Settings>(config.env ?? {})) {
+	for (const [name, env] of environments(config)) {
 		const { version_metadata: _, durable_objects: __, ...inherited } = config
 		for (const conflict of wranglerConflicts({ ...inherited, ...env })) {
 			if (!found.has(conflict)) {
@@ -137,8 +148,75 @@ function allConflicts(config: Settings) {
 	return [...found]
 }
 
-const exportsEntry = (name: string) =>
-	`"${name}": { "type": "durable-object", "storage": "sqlite" }`
+const entry = { type: 'durable-object', storage: 'sqlite' }
+const entryText = (name: string) => `"${name}": { "type": "durable-object", "storage": "sqlite" }`
+const exportsText = (names: string[], trailing = true) =>
+	`"exports": {\n${names.map((name) => `\t${entryText(name)}`).join(',\n')}${trailing ? ',' : ''}\n}`
+const migrationText = (tag: string, names: string[]) =>
+	`{ "tag": "${tag}", "new_sqlite_classes": [${names.map((name) => `"${name}"`).join(', ')}] }`
+
+const isStrictJson = (code: string) => {
+	try {
+		JSON.parse(code)
+		return true
+	} catch {
+		return false
+	}
+}
+
+/**
+ * How the Durable Objects get created: the same way everywhere, as Wrangler takes
+ * no environment with both `migrations` and `exports`.
+ */
+function lifecycle(settings: Settings, file: string) {
+	const envs = environments(settings)
+	const all = [settings, ...envs.map(([, env]) => env)]
+	const migrates = all.some((config) => list(config.migrations).length)
+	const notes: Note[] = []
+	const missing = missingClasses(settings)
+	const gone = [
+		...new Set(
+			all.flatMap((config) =>
+				CLASSES.filter(
+					(name) =>
+						config.exports?.[name] &&
+						!isLive(config.exports[name]) &&
+						!list(config.migrations).length,
+				),
+			),
+		),
+	]
+	const exported = all.some((config) =>
+		Object.values<Settings>(config.exports ?? {}).some((item) => item?.type === 'durable-object'),
+	)
+	if (gone.length) {
+		notes.push({
+			text: `${file}: "exports" has ${gone.join(' and ')} as something other than a live Durable Object, as after going back from Stet, so no lines are added. Once that change is deployed, replace the entry; the class starts with no data:`,
+			block: exportsText(gone),
+		})
+		return { missing: [], migrates, notes }
+	}
+	if (migrates && exported) {
+		notes.push({
+			text: `${file}: it has both "migrations" and Durable Objects in "exports", which Wrangler refuses in one environment. Settle on one, and create RateLimiter and Revalidator with it.`,
+		})
+		return { missing: [], migrates, notes }
+	}
+	for (const [name, env] of envs) {
+		const own = migrates ? env.migrations : env.exports
+		const lacks =
+			own === undefined
+				? []
+				: missingClasses({ ...env, [migrates ? 'exports' : 'migrations']: undefined })
+		if (lacks.length) {
+			notes.push({
+				text: `${file}: env.${name} has its own "${migrates ? 'migrations' : 'exports'}", so add there too:`,
+				block: migrates ? migrationText(nextTag(list(env.migrations)), lacks) : exportsText(lacks),
+			})
+		}
+	}
+	return { missing, migrates, notes }
+}
 
 export function changeWrangler(
 	parse: Parse,
@@ -146,155 +224,127 @@ export function changeWrangler(
 	code: string,
 	dirs: Dirs,
 ): CloudflareChange | undefined {
-	const root = parseJsonc(parse, code)
-	if (root?.type !== 'ObjectExpression') {
+	const read = parseJsonc(parse, code)
+	if (read?.node.type !== 'ObjectExpression') {
 		return
 	}
-	const settings = literal(root) as Settings
+	const settings = literal(read.node) as Settings
+	const { missing, migrates, notes } = lifecycle(settings, file)
 	const result: CloudflareChange = {
 		changes: [],
-		manual: [],
+		notes,
 		conflicts: allConflicts(settings),
 		settings,
 	}
-	let changed = code
-	const tree = () => parseJsonc(parse, changed)!
 
-	const environments = Object.keys(settings.env ?? {})
-	for (const env of [undefined, ...environments]) {
-		const config = env === undefined ? settings : settings.env[env]
-		if (typeof config?.main === 'string' && isWakuMain(config.main, dirs)) {
-			const at =
-				env === undefined ? tree() : propertyOf(propertyOf(tree(), 'env')!.value, env)!.value
-			changed = apply(changed, [removeItem(changed, propertyOf(at, 'main')!)])
-			result.changes.push(
-				`removes ${env === undefined ? '' : `env.${env}.`}"main", which only names Waku's ${config.main.includes(dirs.distDir) ? 'build output' : 'server entry'}`,
-			)
+	const mains = [undefined, ...environments(settings).map(([name]) => name)].filter((env) => {
+		const main = env === undefined ? settings.main : settings.env[env]?.main
+		return typeof main === 'string' && isWakuMain(main, dirs)
+	})
+	const tag = nextTag(list(settings.migrations))
+
+	// What the new file has to hold
+	const expected = structuredClone(settings)
+	for (const env of mains) {
+		delete (env === undefined ? expected : expected.env[env]).main
+	}
+	if (missing.length && migrates) {
+		expected.migrations = [...list(expected.migrations), { tag, new_sqlite_classes: missing }]
+	} else if (missing.length) {
+		expected.exports = {
+			...expected.exports,
+			...Object.fromEntries(missing.map((name) => [name, entry])),
 		}
 	}
+	const changes = [
+		...mains.map(
+			(env) =>
+				`removes ${env === undefined ? '' : `env.${env}.`}"main", which only names Waku's own entry or build`,
+		),
+		...(missing.length
+			? [
+					migrates
+						? `adds a migration that creates ${missing.join(' and ')}`
+						: `creates the Durable Objects ${missing.join(' and ')}`,
+				]
+			: []),
+	]
+	if (!changes.length) {
+		return result
+	}
 
-	const missing = missingClasses(settings)
-	if (missing.length) {
-		const migrations = list(settings.migrations)
-		if (migrations.length) {
-			const array = unwrap(propertyOf(tree(), 'migrations')!.value)!
-			changed = apply(
-				changed,
-				insertItem(
-					changed,
-					array,
-					`{ "tag": "${nextTag(migrations)}", "new_sqlite_classes": [${missing.map((name) => `"${name}"`).join(', ')}] }`,
-				),
-			)
-			result.changes.push(`adds a migration that creates ${missing.join(' and ')}`)
-		} else {
-			const exports = propertyOf(tree(), 'exports')
-			if (exports) {
-				for (const name of missing) {
-					const object = unwrap(propertyOf(tree(), 'exports')!.value)!
-					changed = apply(changed, insertItem(changed, object, exportsEntry(name)))
-				}
+	try {
+		let changed = code
+		const now = () => parseJsonc(parse, changed)!
+		const at = (name: string) => unwrap(propertyOf(now().node, name)?.value)
+		for (const env of mains) {
+			const { node, comments } = now()
+			const object =
+				env === undefined ? node : propertyOf(unwrap(propertyOf(node, 'env')!.value), env)!.value
+			changed = apply(changed, removeItem(changed, comments, propertyOf(object, 'main')!))
+		}
+		const add = (container: () => ReturnType<typeof at>, text: string) => {
+			changed = apply(changed, insertItem(changed, now().comments, container()!, text))
+		}
+		const root = () => now().node
+		if (missing.length && migrates) {
+			if (settings.migrations === undefined) {
+				add(
+					root,
+					`"migrations": [\n\t${migrationText(tag, missing)}${file.endsWith('.json') ? '' : ','}\n]`,
+				)
 			} else {
-				const trailing = !file.endsWith('.json')
-				changed = apply(
-					changed,
-					insertItem(
-						changed,
-						tree(),
-						`"exports": {\n${missing.map((name) => `\t${exportsEntry(name)}`).join(',\n')}${trailing ? ',' : ''}\n}`,
-					),
-				)
+				add(() => at('migrations'), migrationText(tag, missing))
 			}
-			result.changes.push(`creates the Durable Objects ${missing.join(' and ')}`)
-		}
-	}
-	for (const env of environments) {
-		const own = settings.env[env]
-		if (own?.migrations || own?.exports) {
-			const lacks = missingClasses({
-				...settings,
-				...own,
-			})
-			if (lacks.length) {
-				result.manual.push(
-					`env.${env} has its own migrations or exports: create ${lacks.join(' and ')} there too.`,
-				)
+		} else if (missing.length) {
+			if (settings.exports === undefined) {
+				add(root, exportsText(missing, !file.endsWith('.json')))
+			} else {
+				for (const name of missing) {
+					add(() => at('exports'), entryText(name))
+				}
 			}
 		}
+
+		const proof = parseJsonc(parse, changed)
+		if (
+			proof &&
+			!hasDuplicateKeys(proof.node) &&
+			isDeepStrictEqual(literal(proof.node), expected) &&
+			(!file.endsWith('.json') || !isStrictJson(code) || isStrictJson(changed))
+		) {
+			return { ...result, code: changed, changes }
+		}
+	} catch {
+		// Left to the user below
 	}
-	if (changed !== code) {
-		result.code = changed
-	}
+	notes.push({
+		text: `${file}: it could not be edited safely. Change it yourself:`,
+		block: [
+			...mains.map((env) => `remove ${env === undefined ? '' : `env.${env}.`}"main"`),
+			...(missing.length
+				? [migrates ? `add to "migrations": ${migrationText(tag, missing)}` : exportsText(missing)]
+				: []),
+		].join('\n'),
+	})
 	return result
 }
 
-/** Enough of TOML for the keys that are read here. */
-export function readToml(code: string) {
-	const root: Settings = {}
-	let table = root
-	const lines = code.split(/\r?\n/)
-	for (let index = 0; index < lines.length; index++) {
-		let line = lines[index]!.trim()
-		const header = /^(\[\[?)\s*([^\]]+?)\s*\]\]?/.exec(line)
-		if (header) {
-			const path = header[2]!.split('.')
-			const last = path.pop()!
-			let at = root
-			for (const part of path) {
-				const next = (at[part] ??= {})
-				at = Array.isArray(next) ? next.at(-1) : next
-			}
-			if (header[1] === '[[') {
-				table = {}
-				;(at[last] ??= []).push(table)
-			} else {
-				table = at[last] ??= {}
-			}
-			continue
-		}
-		const pair = /^([\w-]+)\s*=\s*(.*)$/.exec(line)
-		if (!pair) {
-			continue
-		}
-		let value = pair[2]!
-		const open = () => value.split(/[[{]/).length - value.split(/[\]}]/).length
-		while (open() > 0 && index < lines.length - 1) {
-			line = lines[++index]!.trim()
-			if (!line.startsWith('#')) {
-				value += line
-			}
-		}
-		const json = value
-			.replace(/\s+#[^"']*$/, '')
-			.replace(/'([^']*)'/g, '"$1"')
-			.replace(/([{,]\s*)([\w-]+)\s*=/g, '$1"$2":')
-			.replace(/,\s*([\]}])/g, '$1')
-		try {
-			table[pair[1]!] = JSON.parse(json)
-		} catch {
-			table[pair[1]!] = value
-		}
+/** TOML is not parsed. */
+export function tomlChange(file: string): CloudflareChange {
+	return {
+		changes: [],
+		conflicts: [],
+		settings: {},
+		notes: [
+			{
+				text: `${file}: TOML is not read, so conflicts aren't checked: \`npx @obelism/stet config\` reports them. Remove \`main\` if it only names Waku's entry, and create the Durable Objects with these lines, or with one more migration if it has [[migrations]]:`,
+				block: CLASSES.map(
+					(name) => `[exports.${name}]\ntype = "durable-object"\nstorage = "sqlite"`,
+				).join('\n\n'),
+			},
+		],
 	}
-	return root
-}
-
-export function changeToml(code: string, dirs: Dirs): CloudflareChange {
-	const settings = readToml(code)
-	const manual: string[] = []
-	if (typeof settings.main === 'string' && isWakuMain(settings.main, dirs)) {
-		manual.push(`Remove \`main = "${settings.main}"\`, which only names Waku's own entry.`)
-	}
-	const missing = missingClasses(settings)
-	if (missing.length) {
-		const migrations = list(settings.migrations)
-		const lines = migrations.length
-			? `[[migrations]]\ntag = "${nextTag(migrations)}"\nnew_sqlite_classes = ${JSON.stringify(missing)}`
-			: missing
-					.map((name) => `[exports.${name}]\ntype = "durable-object"\nstorage = "sqlite"`)
-					.join('\n\n')
-		manual.push(`Add these lines, which create the Durable Objects of Stet:\n\n${lines}`)
-	}
-	return { changes: [], manual, conflicts: allConflicts(settings), settings }
 }
 
 /** `worker` of `cloudflare.config.ts`, when it is written out. */
@@ -307,7 +357,7 @@ function workerObject(parse: Parse, code: string) {
 		node = unwrap(node.arguments[0])
 	}
 	if (node?.type === 'ArrowFunctionExpression') {
-		node = unwrap(node.body as Node)
+		node = unwrap(node.body)
 	}
 	const worker = unwrap(propertyOf(node, 'worker')?.value)
 	return { parsed: !!body, worker: worker?.type === 'ObjectExpression' ? worker : undefined }
@@ -323,7 +373,7 @@ export function changeWorkerConfig(
 		return
 	}
 	const settings = worker ? (literal(worker) as Settings) : {}
-	const manual: string[] = []
+	const notes: Note[] = []
 	const conflicts = cacheConflict(settings.exports)
 	if (settings.cache?.enabled === false) {
 		conflicts.push(CACHE_OFF)
@@ -335,13 +385,16 @@ export function changeWorkerConfig(
 		}
 	}
 	if (typeof settings.entrypoint === 'string' && isWakuMain(settings.entrypoint, dirs)) {
-		manual.push("Remove `entrypoint`, which only names Waku's own entry.")
+		notes.push({
+			text: "cloudflare.config.ts: remove `entrypoint`, which only names Waku's own entry.",
+		})
 	}
 	const missing = CLASSES.filter((name) => settings.exports?.[name]?.type !== 'durable-object')
 	if (missing.length) {
-		manual.push(
-			`Add to \`worker\`, which creates the Durable Objects of Stet:\n\nexports: {\n${missing.map((name) => `\t${name}: { type: 'durable-object', storage: 'sqlite' },`).join('\n')}\n},`,
-		)
+		notes.push({
+			text: 'cloudflare.config.ts: add to `worker`, which creates the Durable Objects of Stet:',
+			block: `exports: {\n${missing.map((name) => `\t${name}: { type: 'durable-object', storage: 'sqlite' },`).join('\n')}\n},`,
+		})
 	}
-	return { changes: [], manual, conflicts, settings }
+	return { changes: [], notes, conflicts, settings }
 }

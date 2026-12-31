@@ -57,7 +57,7 @@ async function run(
 		return {
 			output,
 			file,
-			notes: result?.notes.join('\n') ?? '',
+			notes: result?.notes.map(({ text, block }) => [text, block].join('\n')).join('\n') ?? '',
 			warnings: result?.warnings.join('\n') ?? '',
 			commands: result?.steps.flatMap((step) => (step.type === 'run' ? step.commands : [])) ?? [],
 		}
@@ -66,7 +66,8 @@ async function run(
 	}
 }
 
-const config = (code: string) => literal(parseJsonc(parseSync as unknown as Parse, code))
+const config = (code: string) =>
+	literal(parseJsonc(parseSync as unknown as Parse, code.replace(/^\uFEFF/, ''))!.node)
 
 /** What the build would say of a planned Wrangler config. */
 const errorsOf = (code: string) =>
@@ -124,9 +125,7 @@ describe('an app without Cloudflare', () => {
 		expect(file('src/stet.ts')).toContain('bypass: () => true')
 		expect(file('.gitignore')).toBeUndefined()
 		expect(file('package.json')).toContain('"deploy": "waku build && wrangler deploy"')
-		expect(notes).toContain('static already: index.tsx')
-		expect(notes).toContain('candidates for `pageCache`): news.tsx')
-		expect(notes).toContain('cookies, headers or search params: account.tsx')
+		expect(notes).toContain('Turn caching on one page at a time')
 		expect(output).toContain('Nothing was changed.')
 	})
 
@@ -175,7 +174,7 @@ export default defineConfig({
 `)
 		const wrangler = file('wrangler.jsonc')!
 		expect(wrangler).toContain('// The name of the Worker')
-		expect(wrangler).toContain('// Waku wrote this')
+		expect(wrangler).not.toContain('// Waku wrote this')
 		expect(wrangler).not.toContain('"main"')
 		expect(wrangler).toContain('"Revalidator": { "type": "durable-object", "storage": "sqlite" },')
 		expect(errorsOf(wrangler)).toEqual([])
@@ -292,8 +291,6 @@ export default defineConfig({
 		})
 		expect(notes).toContain('CLOUDFLARE_INCLUDE_PROCESS_ENV')
 		expect(notes).toContain('after `waku build` (build)')
-		expect(notes).toContain('deploy:staging: deploy what the build wrote')
-		expect(notes).not.toContain('deploy:cron')
 	})
 
 	it('says what to do with a Worker entry of its own', async () => {
@@ -316,6 +313,7 @@ export default defineConfig({
 		expect(file('wrangler.jsonc')).toContain('"main": "./src/worker.ts"')
 		expect(notes).toContain('src/worker.ts is your own Worker entry (scheduled)')
 		expect(notes).toContain("export * from '@obelism/stet/entry'")
+		expect(notes).toContain('AI is remote, so')
 		expect(notes).toContain('remoteBindings: false')
 		expect(notes).toContain('`placement`')
 		expect(notes).toContain('Remove no_bundle')
@@ -338,25 +336,13 @@ export default defineConfig({
 		)
 	})
 
-	it('lists the lines for a wrangler.toml', async () => {
-		const files = {
-			...plain(),
-			'wrangler.toml': `name = "my-app"
-main = "./src/waku.server"
-
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = [
-	"Room",
-]
-`,
-			...installed(),
-		}
+	it('gives the lines for a wrangler.toml, which it does not read', async () => {
+		const files = { ...plain(), 'wrangler.toml': 'name = "my-app"\n', ...installed() }
 		const { file, notes } = await run(files)
 		expect(file('wrangler.toml')).toBeUndefined()
 		expect(file('wrangler.jsonc')).toBeUndefined()
-		expect(notes).toContain('tag = "v2"')
-		expect(notes).toContain('Remove `main = "./src/waku.server"`')
+		expect(notes).toContain("conflicts aren't checked")
+		expect(notes).toContain('[exports.RateLimiter]')
 	})
 
 	it('keeps a cloudflare.config.ts', async () => {
@@ -391,7 +377,7 @@ export default defineConfig({ srcDir: './app' })
 		const { file, notes } = await run(files)
 		expect(file('app/stet.ts')).toContain('bypass')
 		expect(file('waku.config.ts')).toContain("srcDir: './app', vite: stet()")
-		expect(notes).toContain('Pages in app/pages')
+		expect(notes).not.toContain('catch-all')
 	})
 
 	it('can be in a pnpm workspace with a catalog', async () => {
