@@ -28,20 +28,36 @@ export type RenderOutcome = {
 	cacheFor?: number
 }
 
+/** Why a render is not cached. `expected`: the app or a rollout means it so. */
+export function whyNotCached(outcome: RenderOutcome) {
+	const { status, tags } = outcome
+	const redirect = typeof status === 'number' && status >= 300 && status < 400
+	const checks: [applies: unknown, reason: string, expected: boolean][] = [
+		[status === 'unresolved', 'unknown outcome of a navigation', false],
+		[typeof status === 'number' && status !== 200 && status !== 404, `status ${status}`, redirect],
+		[outcome.hasSetCookie, 'Set-Cookie', false],
+		// Waku marks its redirects itself
+		[outcome.markedPrivate && !redirect, 'private or no-store set by the app', true],
+		[outcome.renderError, 'render error', false],
+		[outcome.noStore, 'noStore()', true],
+		[!outcome.versionMatches, 'another deployment version', true],
+		[!tagsFit(tags), 'too many or invalid tags', false],
+	]
+	const found = checks.filter(([applies]) => applies)
+	if (found.length) {
+		return {
+			reason: found.map(([, reason]) => reason).join(', '),
+			expected: found.every(([, , expected]) => expected),
+		}
+	}
+}
+
 export function decidePageHeaders(
 	outcome: RenderOutcome,
 	policy: PagePolicy,
 ): Record<string, string> {
 	const { status, tags } = outcome
-	if (
-		(status !== 200 && status !== 404) ||
-		outcome.hasSetCookie ||
-		outcome.markedPrivate ||
-		outcome.renderError ||
-		outcome.noStore ||
-		!outcome.versionMatches ||
-		!tagsFit(tags)
-	) {
+	if (whyNotCached(outcome)) {
 		return { 'Cache-Control': 'private, no-store' }
 	}
 

@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineData } from '../src/define-data.ts'
+
+const runtime = vi.hoisted(() => ({ dev: true }))
+vi.mock(import('../src/env.ts'), async (original) => ({
+	...(await original()),
+	isDev: () => runtime.dev,
+}))
 
 const base = { maxAge: 1, tags: () => [] }
 
@@ -23,5 +29,51 @@ describe('defineData', () => {
 	it('refuses a result that would not survive the cache', async () => {
 		const read = defineData({ ...base, name: 'fn', load: async () => ({ go: () => 1 }) })
 		await expect(read(undefined)).rejects.toThrow(/function/i)
+	})
+})
+
+describe('data without a tag in waku dev', () => {
+	const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+	beforeEach(() => warned.mockClear())
+	afterEach(() => {
+		runtime.dev = true
+	})
+
+	const read = (name: string, result: unknown, options: object = {}) =>
+		defineData<{ id: string }, unknown>({
+			name,
+			maxAge: 300,
+			tags: () => [],
+			load: async () => result,
+			...options,
+		})
+
+	it.each<[string, unknown, string]>([
+		['missing', null, 'null'],
+		['absent', undefined, 'undefined'],
+		['nothing', [], 'an empty list'],
+	])('warns once for %s, without its arguments', async (name, result, said) => {
+		const load = read(name, result)
+		await load({ id: 'secret' })
+		await load({ id: 'other' })
+		expect(warned).toHaveBeenCalledTimes(1)
+		expect(warned.mock.calls[0]![0]).toContain(`Data "${name}" answered ${said} with no tags`)
+		expect(warned.mock.calls[0]![0]).not.toContain('secret')
+	})
+
+	it.each<[string, unknown, object]>([
+		['tagged-from-input', null, { tags: (_: unknown, { id }: { id: string }) => [`p:${id}`] }],
+		['found', { title: 'x' }, {}],
+		['listed', [1], {}],
+		['never-cached', null, { maxAge: 0 }],
+	])('says nothing for %s', async (name, result, options) => {
+		await read(name, result, options)({ id: 'a' })
+		expect(warned).not.toHaveBeenCalled()
+	})
+
+	it('says nothing in the build', async () => {
+		runtime.dev = false
+		await read('in-build', null)({ id: 'a' })
+		expect(warned).not.toHaveBeenCalled()
 	})
 })

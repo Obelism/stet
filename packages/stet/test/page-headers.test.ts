@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	decidePageHeaders,
 	isMarkedPrivate,
+	whyNotCached,
 	withoutVaryOnEtags,
 	type RenderOutcome,
 } from '../src/page-headers.ts'
@@ -129,5 +130,28 @@ describe('isMarkedPrivate', () => {
 		'community="private"',
 	])('ignores %s', (value) => {
 		expect(isMarkedPrivate(new Headers({ 'Cache-Control': value }))).toBe(false)
+	})
+})
+
+describe('whyNotCached', () => {
+	it.each<[Partial<RenderOutcome>, string, boolean]>([
+		[{ status: 500 }, 'status 500', false],
+		[{ status: 'unresolved' }, 'unknown outcome of a navigation', false],
+		[{ status: 307 }, 'status 307', true],
+		[{ hasSetCookie: true }, 'Set-Cookie', false],
+		[{ markedPrivate: true }, 'private or no-store set by the app', true],
+		[{ status: 307, markedPrivate: true }, 'status 307', true],
+		[{ renderError: true }, 'render error', false],
+		[{ noStore: true }, 'noStore()', true],
+		[{ versionMatches: false }, 'another deployment version', true],
+		[{ tags: ['a b'] }, 'too many or invalid tags', false],
+		[{ noStore: true, hasSetCookie: true }, 'Set-Cookie, noStore()', false],
+	])('says why %o is not cached', (patch, reason, expected) => {
+		expect(whyNotCached({ ...good, ...patch })).toEqual({ reason, expected })
+		expect(edge(patch)).toBeUndefined()
+	})
+
+	it.each([200, 404])('has no reason against a good %s', (status) => {
+		expect(whyNotCached({ ...good, status })).toBeUndefined()
 	})
 })

@@ -91,7 +91,7 @@ describe('noStore', () => {
 		render = component(noStore)
 		await call()
 		expect(informed).toHaveBeenCalledWith(
-			expect.objectContaining({ message: 'page not cached', noStore: true }),
+			expect.objectContaining({ message: 'page not cached', reason: 'noStore()', path: '/a' }),
 		)
 		expect(warned).not.toHaveBeenCalled()
 		expect(logged).not.toHaveBeenCalled()
@@ -101,7 +101,11 @@ describe('noStore', () => {
 		render = component(noStore, 500)
 		await call()
 		expect(warned).toHaveBeenCalledWith(
-			expect.objectContaining({ message: 'page not cached', noStore: true, status: 500 }),
+			expect.objectContaining({
+				message: 'page not cached',
+				reason: 'status 500, noStore()',
+				status: 500,
+			}),
 		)
 	})
 
