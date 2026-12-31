@@ -1,11 +1,12 @@
-# Whether a newer Waku breaks what Stet relies on in it. Not a required check.
-# It runs unreleased code: no write access, no secrets and no cache
+# Whether a newer Waku breaks what Stet relies on in it. Not a required check
 name: Waku next
 
 on:
   schedule:
     - cron: '17 5 * * 1'
   workflow_dispatch:
+  push:
+    branches: [waku-upgrade-checks]
 
 permissions:
   contents: read
@@ -23,8 +24,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - run: npm run test:waku -- }
+      # Unreleased code runs here. In a container it can't reach the runner, whose
+      # token could write to the cache that the other workflows restore
+      - env:
+          WAKU: }
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo:ro" -w /repo \
+            -v "$GITHUB_STEP_SUMMARY:/summary" -e GITHUB_STEP_SUMMARY=/summary \
+            -e WAKU "node:$(cat .nvmrc)" \
+            sh -c 'git config --global safe.directory /repo && npm run test:waku -- "$WAKU"'
