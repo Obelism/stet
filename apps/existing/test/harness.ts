@@ -43,6 +43,7 @@ export const builtConfig = () => JSON.parse(readFileSync(join(dist, 'wrangler.js
 function createCms() {
 	const cms = {
 		versions: new Map<string, number>(),
+		asked: 0,
 		down: false,
 		delayMs: 0,
 		gone: new Set<string>(),
@@ -50,6 +51,7 @@ function createCms() {
 		moved: new Map<string, string>(),
 		text: (path: string) => `text ${cms.versions.get(path) ?? 1} of ${path}`,
 		async answer(url: URL) {
+			cms.asked++
 			const path = url.searchParams.get('path')!
 			await sleep(cms.delayMs, undefined, { ref: false })
 			if (cms.down) {

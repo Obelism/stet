@@ -450,8 +450,10 @@ describe("9. Waku's render error log line: a page with a render error is not sto
 			app.cms.broken.add('/about')
 			await app.forgetData()
 			await app.age('App', 400)
+			const { asked } = app.cms
 			await app.send(path)
 			await app.idle()
+			assert.ok(app.cms.asked > asked, 'it was not rendered again')
 			assert.equal(await storedBody(path), good)
 			app.cms.broken.clear()
 			await app.forgetData()

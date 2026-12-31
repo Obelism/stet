@@ -20,8 +20,8 @@ import { stripVTControlCharacters } from 'node:util'
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
 const PKG_PR_NEW = 'https://pkg.pr.new/wakujs/waku/waku'
 const STEPS = ['build', 'typecheck', 'test', 'test:existing']
-// What names a failure: tests of Node and Vitest and the compiler, or else Stet
-const FAILURES = [/^\s*✖ (?!failing tests)|^\s*FAIL |error TS\d+/, /\[stet\] /]
+// What names a failure: tests of Node and Vitest, and the compiler
+const FAILURE = /^\s*✖ (?!failing tests)|^\s*FAIL |error TS\d+/
 
 type Manifest = Partial<
 	Record<'dependencies' | 'devDependencies' | 'peerDependencies', Record<string, string>>
@@ -57,11 +57,9 @@ async function resolve(target: string) {
 	return latest === pinned ? undefined : { spec: latest, name: `latest (${latest})` }
 }
 
-// Unreleased code runs here: it gets no credentials
+// Unreleased code runs here: it gets nothing that may be a credential
 const env = Object.fromEntries(
-	Object.entries(process.env).filter(
-		([name]) => !/TOKEN|SECRET|KEY|PASSWORD|^(CLOUDFLARE|ACTIONS|GITHUB)_/.test(name),
-	),
+	['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'TMPDIR'].map((name) => [name, process.env[name]]),
 )
 
 function run(command: string, args: string[], cwd: string) {
@@ -82,11 +80,10 @@ function run(command: string, args: string[], cwd: string) {
 /** The lines of a failed step that say what broke, or else its last ones. */
 function failures(output: string) {
 	const lines = stripVTControlCharacters(output).split('\n')
-	const pattern = FAILURES.find((pattern) => lines.some((line) => pattern.test(line)))
 	const named = lines
-		.filter((line) => pattern?.test(line))
+		.filter((line) => FAILURE.test(line))
 		.map((line) => line.trim().replace(/ \([\d.]+m?s\)$/, ''))
-	const found = named.length ? [...new Set(named)] : lines.filter(Boolean).slice(-15)
+	const found = named.length ? [...new Set(named)] : lines.filter(Boolean).slice(-25)
 	return ['```', ...found.slice(0, 40), '```']
 }
 
@@ -153,7 +150,11 @@ const target = process.argv[2]
 if (!target) {
 	throw new Error('Say which Waku: `latest`, `main` or a version')
 }
-const waku = await resolve(target)
+const notChecked = (error: unknown) => {
+	report([`## Waku `, '', `Not checked: ${error instanceof Error ? error.message : String(error)}`])
+	process.exit(1)
+}
+const waku = await resolve(target).catch(notChecked)
 if (!waku) {
 	report([`## Waku latest`, '', `Skipped: it is ${pinned}, the pinned version.`])
 	process.exit()
@@ -182,6 +183,9 @@ try {
 			}
 		}
 	}
+} catch (error) {
+	results.push('| install | failed |')
+	details.push('', String(error))
 } finally {
 	if (process.env.WAKU_KEEP) {
 		console.log(`The copy is in ${root}`)

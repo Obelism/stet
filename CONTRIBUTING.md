@@ -34,7 +34,8 @@ the repository:
 npm run test:waku -- latest # or `main`, or a version
 ```
 
-The copy gets none of your environment's tokens, but the new code runs as you.
+The new code gets none of your environment variables beyond the likes of `PATH`, but
+it runs as you, and can read your files.
 
 To upgrade, change every mention of the old version (`git grep -F 1.0.0-rc`), in
 the docs in Content too, then run everything under "Before a pull request" and
