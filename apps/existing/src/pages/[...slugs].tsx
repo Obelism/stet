@@ -1,5 +1,6 @@
 import { noStore } from '@obelism/stet'
 import type { PageProps } from 'waku/router'
+import { requestNotFound, requestRedirect } from 'waku/router/server'
 import { getContent, loadContent } from '../content.ts'
 import { visitorCookie } from '../visitor.ts'
 
@@ -16,6 +17,12 @@ async function Article({ path }: { path: string }) {
 	} catch {
 		noStore()
 		content = { title: 'Back soon', body: 'This page is temporarily unavailable.' }
+	}
+	if (content.gone) {
+		requestNotFound()
+	}
+	if (content.movedTo) {
+		requestRedirect(content.movedTo)
 	}
 	return (
 		<article>

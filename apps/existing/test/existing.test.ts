@@ -336,3 +336,35 @@ describe('6. the app builds without a login', () => {
 		assert.deepEqual(builtConfig().ai, { binding: 'AI' })
 	})
 })
+
+describe('7. a navigation to a missing or moved page is not stored as a good one', () => {
+	const app = running()
+
+	before(() => {
+		app.cms.gone.add('/contact')
+		app.cms.moved.set('/about', '/')
+	})
+
+	const visit = async (path: string) => {
+		const { status, headers } = await app.send(rsc(path))
+		// What Waku answers, whatever the page did
+		assert.equal(status, 200, path)
+		return headers.get('cf-cache-status')
+	}
+
+	it('keeps a missing one as briefly as a 404, and a redirect not at all', async () => {
+		assert.equal((await app.send('/contact')).status, 404)
+		assert.equal((await app.send('/about', { redirect: 'manual' })).status, 307)
+
+		assert.equal(await visit('/'), 'MISS')
+		assert.equal(await visit('/contact'), 'MISS')
+		assert.equal(await visit('/about'), 'BYPASS')
+		assert.equal(await visit('/about'), 'BYPASS')
+
+		// Past the minute of a 404, well within the lifetime of the page
+		await app.age('App', 100)
+		assert.equal(await visit('/'), 'HIT')
+		assert.notEqual(await visit('/contact'), 'HIT')
+		assert.ok((await app.state()).ever.every((entry) => !entry.url.includes('about.txt')))
+	})
+})
