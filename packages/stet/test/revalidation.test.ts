@@ -530,7 +530,9 @@ describe('the minimum settle window', () => {
 
 describe('`settle`', () => {
 	it.each([Number.NaN, Infinity, -1, '30', null, undefined])('refuses %o', (seconds) => {
-		expect(() => setSettle(seconds as number)).toThrow('`settle` has to be a number of seconds')
+		expect(() => setSettle(seconds as number)).toThrow(
+			'`settle` has to be a finite number of seconds',
+		)
 	})
 })
 

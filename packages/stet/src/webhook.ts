@@ -42,13 +42,16 @@ export function createWebhook(options: {
 	/** The request header that holds the signature. */
 	header: string
 }) {
+	let warned = false
 	return async (request: Request) => {
 		const body = await readBody(request)
 		if (!body) {
 			return new Response('Payload too large', { status: 413 })
 		}
 		const secret = options.secret()
-		if (!secret) {
+		if (!secret && !warned) {
+			// Once: a stranger can't fill the log
+			warned = true
 			console.error({ message: 'webhook refused: its secret is not set or empty' })
 		}
 		if (!(await verifySignature(secret, body, request.headers.get(options.header)))) {

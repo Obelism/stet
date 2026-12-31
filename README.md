@@ -386,7 +386,8 @@ seconds as far as the budget allows. Set `settle` above the longest the source
 has been seen to waver. During that time a shown page reloads its data every 15
 seconds, and renders about once a second.
 When the `Revalidator` can not be reached, data is cached for at most 10 seconds
-and pages for 5, without `stale-while-revalidate`.
+and pages for 5, without `stale-while-revalidate`. When the source fails too, both
+are cached for 15.
 With `debugDataReads` (`src/stet.ts`), such a page has an `X-Data-Reads`
 header: for each data it read, the state, the start of the ETag and the cache
 status.
@@ -477,7 +478,7 @@ What stays is protection against work that was already running:
   purge was over.
 - For 30 seconds after a `hardPurge`, its pages are cached for 1 second too.
 - When the `Revalidator` can not be reached, data is cached for at most 10
-  seconds and pages for 5.
+  seconds and pages for 5, or 15 when the source fails too.
 - `hardPurge` and the doubt about one `null` work as above.
 
 Work that was running at the change and takes over 30 seconds is not recognised.

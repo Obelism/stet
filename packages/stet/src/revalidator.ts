@@ -30,12 +30,12 @@ let budget = DEFAULT_PURGE_BUDGET
 export const setPurgeBudget = (value: PurgeBudget) => {
 	if (!(Number.isFinite(value.capacity) && value.capacity >= CALLS_PER_FLUSH)) {
 		throw new Error(
-			'`purgeBudget.capacity` has to be at least 2: one flush takes 2 calls, so pages would never be purged',
+			'`purgeBudget.capacity` has to be a finite number, at least 2: one flush takes 2 calls, so pages would never be purged',
 		)
 	}
 	if (!(Number.isFinite(value.refillPerMinute) && value.refillPerMinute > 0)) {
 		throw new Error(
-			'`purgeBudget.refillPerMinute` has to be above 0: an empty budget would never refill, so pages would stop being purged',
+			'`purgeBudget.refillPerMinute` has to be a finite number above 0: an empty budget would never refill, so pages would stop being purged',
 		)
 	}
 	budget = value
@@ -59,9 +59,7 @@ const CLOCK_SKEW_MS = 1000
  */
 export const setSettle = (seconds: number | false) => {
 	if (seconds !== false && !(Number.isFinite(seconds) && seconds >= 0)) {
-		throw new Error(
-			'`settle` has to be a number of seconds, 0 or more, or `false`: with anything else changes would not be tracked',
-		)
+		throw new Error('`settle` has to be a finite number of seconds, 0 or more, or `false`')
 	}
 	consistent = seconds === false
 	settleMs = (seconds === false ? CONSISTENT_WINDOW_S : Math.max(seconds, MIN_SETTLE_S)) * 1000

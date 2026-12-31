@@ -90,6 +90,8 @@ describe('createWebhook without a secret', () => {
 		expect(logged).toHaveBeenCalledWith({
 			message: 'webhook refused: its secret is not set or empty',
 		})
+		await hook(signed('{}'))
+		expect(logged).toHaveBeenCalledTimes(1)
 		expect(enqueue).not.toHaveBeenCalled()
 		logged.mockRestore()
 	})
