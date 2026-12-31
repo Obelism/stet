@@ -215,9 +215,11 @@ distortion (SSIM). Nothing on our side changes it.
   An entry whose headers have to change needs another `ETag`. Before that was
   done, data and pages stored while settling stayed short-lived for as long as
   their content did not change.
-- Cloudflare removes the strong `ETag` of HTML on its way to the browser, also
-  with `accept-encoding: identity` (measured 2026-12-31). A weak one is kept,
-  according to its docs.
+- Cloudflare removes the `ETag` of `text/html` on its way to the browser, strong or
+  weak, compressed or not, on `workers.dev` and on a custom domain (measured
+  2026-12-31). `Cache-Control: no-transform` keeps it, but turns compression off.
+  `Last-Modified` stays, but can't tell apart two renders in one second. Other
+  types keep a weak `ETag` when compressed.
 - A response without a `Content-Type`, as Waku's RSC payload, is not compressed:
   53.7 KB, where the brotli HTML of the same page was 16.1 KB (measured
   2026-12-31).

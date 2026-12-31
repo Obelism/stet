@@ -81,16 +81,15 @@ test('an unchanged page is revalidated with a 304', async () => {
 	}
 })
 
-test('a browser that still has a page the cache lost gets a 304, and fills the cache', async () => {
+test('a browser that still has a payload the cache lost gets a 304, and fills the cache', async () => {
 	const key = freshKey('lost')
-	for (const path of [`/flaky/${key}`, rsc(`/flaky/${key}`)]) {
-		const etag = (await get(path)).headers.get('etag')
-		assert.ok(etag, path)
-		await evictData([`flaky:${key}`])
-		await sleep(3000)
-		const page = await get(path, { 'if-none-match': etag })
-		assert.equal(page.cache, 'MISS', path)
-		assert.equal(page.status, 304, path)
-		assert.equal((await get(path)).cache, 'HIT', path)
-	}
+	const path = rsc(`/flaky/${key}`)
+	const etag = (await get(path)).headers.get('etag')
+	assert.ok(etag)
+	await evictData([`flaky:${key}`])
+	await sleep(3000)
+	const payload = await get(path, { 'if-none-match': etag })
+	assert.equal(payload.cache, 'MISS')
+	assert.equal(payload.status, 304)
+	assert.equal((await get(path)).cache, 'HIT')
 })

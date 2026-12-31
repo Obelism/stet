@@ -223,7 +223,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			// Only a page that can be cached has one
 			const etag = visible.headers.get('ETag')?.replace(/^W\//, '')
 			if (etag) {
-				// Cloudflare removes a strong ETag of HTML
+				// Weak: Cloudflare may compress what the browser gets
 				visible.headers.set('ETag', `W/${etag}`)
 				if (visible.status === 200 && matchesEtag(original.headers.get('If-None-Match'), etag)) {
 					await visible.body?.cancel()
