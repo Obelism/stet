@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
+import { adopt } from './adopt.ts'
 import { select, SETUPS } from './menu.ts'
 import {
 	assertEmpty,
@@ -17,6 +18,29 @@ import {
 
 try {
 	const options = parseArguments(process.argv.slice(2))
+	const versions = JSON.parse(
+		await readFile(new URL('./versions.json', import.meta.url), 'utf8'),
+	) as Record<CloudflarePlugin, Versions>
+	const templates = fileURLToPath(new URL('..', import.meta.url))
+	const interactive = process.stdin.isTTY && process.stdout.isTTY
+	const askSetup = async () => {
+		const chosen = await select('Which Cloudflare setup?', SETUPS, process.stdin, process.stdout)
+		if (!chosen) {
+			process.exit(130)
+		}
+		return chosen
+	}
+	if (options.adopt) {
+		console.log(
+			await adopt(process.cwd(), {
+				cloudflare: options.cloudflare,
+				versions,
+				templates,
+				ask: interactive ? askSetup : undefined,
+			}),
+		)
+		process.exit()
+	}
 	let { name } = options
 	if (!name) {
 		if (!process.stdin.isTTY) {
@@ -26,24 +50,18 @@ try {
 		name = (await prompt.question('Name of the app: ')).trim()
 		prompt.close()
 	}
-	const versions = JSON.parse(
-		await readFile(new URL('./versions.json', import.meta.url), 'utf8'),
-	) as Record<CloudflarePlugin, Versions>
 	const app = destination(name, process.cwd())
 	let { cloudflare } = options
-	if (!cloudflare && process.stdin.isTTY && process.stdout.isTTY) {
+	if (!cloudflare && interactive) {
 		// Before the question, so that nobody answers it for nothing
 		await assertEmpty(app.target, app.name)
-		cloudflare = await select('Which Cloudflare setup?', SETUPS, process.stdin, process.stdout)
-		if (!cloudflare) {
-			process.exit(130)
-		}
+		cloudflare = await askSetup()
 	}
 	await scaffold(app.target, app.name, {
 		isStatic: options.isStatic,
 		cloudflare: cloudflare ?? 1,
 		versions,
-		templates: fileURLToPath(new URL('..', import.meta.url)),
+		templates,
 	})
 	console.log(nextSteps(app.name, packageManager(process.env.npm_config_user_agent), app.here))
 } catch (error) {
