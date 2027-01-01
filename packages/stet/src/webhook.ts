@@ -1,5 +1,6 @@
 import { enqueueRevalidation } from './revalidator.ts'
 import { hmacVerifier, type HmacOptions, type WebhookVerify } from './signature.ts'
+import type { Issue, StandardSchemaV1 } from './standard-schema.ts'
 import { encodeTag, isValidTag } from './tags.ts'
 
 const MAX_BODY_BYTES = 1024 * 1024
@@ -38,6 +39,17 @@ function refusePayload(error: string) {
 	return new Response('Invalid payload', { status: 400 })
 }
 
+/** The keys can come from the payload too, as in a record: only those like a field name. */
+function pathOf({ path = [] }: Issue) {
+	const keys = path.map((segment) => {
+		const key = typeof segment === 'object' ? segment.key : segment
+		return typeof key === 'number' || (typeof key === 'string' && /^[a-z_]\w{0,31}$/i.test(key))
+			? key
+			: '*'
+	})
+	return keys.join('.').slice(0, 100) || '(root)'
+}
+
 function ownVerifier(verify: WebhookVerify) {
 	let warned = false
 	return async ({ text, request }: { text: string; request: Request }) => {
@@ -55,15 +67,27 @@ function ownVerifier(verify: WebhookVerify) {
 	}
 }
 
-export function createWebhook(
-	options: {
-		/** Only says what changed: the payload is never stored. */
-		tags: (payload: unknown, headers: Headers) => string[]
-	} & (
-		| (HmacOptions & { verify?: never })
-		| ({ verify: WebhookVerify } & { [Key in keyof HmacOptions]?: never })
-	),
-) {
+interface PayloadOptions<Payload> {
+	/** A Standard Schema, such as of Zod or Valibot. What it refuses is answered with `400`. */
+	schema?: StandardSchemaV1<unknown, Payload>
+	/** Only says what changed: the payload is never stored. */
+	tags: (payload: NoInfer<Payload>, headers: Headers) => string[]
+}
+
+// Interfaces, as compiler errors then name them instead of printing every property
+interface HmacWebhook<Payload> extends PayloadOptions<Payload>, HmacOptions {
+	verify?: never
+}
+
+interface VerifyWebhook<Payload>
+	extends PayloadOptions<Payload>, Partial<Record<keyof HmacOptions, never>> {
+	verify: WebhookVerify
+}
+
+export type WebhookOptions<Payload = unknown> = HmacWebhook<Payload> | VerifyWebhook<Payload>
+
+/** An API route that checks a webhook's signature, then queues its tags as `revalidateTags` does. */
+export function createWebhook<Payload = unknown>(options: WebhookOptions<Payload>) {
 	const verify = options.verify ? ownVerifier(options.verify) : hmacVerifier(options)
 	return async (request: Request) => {
 		const body = await readBody(request)
@@ -83,7 +107,16 @@ export function createWebhook(
 		}
 		let tags: string[]
 		try {
-			tags = options.tags(payload, request.headers).map(encodeTag)
+			if (options.schema) {
+				const result = await options.schema['~standard'].validate(payload)
+				if (result.issues) {
+					// Never the messages, which may quote the payload
+					const paths = result.issues.slice(0, 5).map(pathOf)
+					return refusePayload(`refused by the schema at ${paths.join(', ')}`)
+				}
+				payload = result.value
+			}
+			tags = options.tags(payload as Payload, request.headers).map(encodeTag)
 		} catch (error) {
 			return refusePayload(placeOf(error))
 		}

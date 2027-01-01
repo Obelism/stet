@@ -590,7 +590,7 @@ need a look:
 | `revalidation failed`                               | A purge failed and is tried again after `retryInMs`.                         | Check the `error` when `failures` keeps rising.                   |
 | `revalidation waits for the purge budget`           | Changes take `delayMs` longer to show.                                       | Nothing, unless it goes on: then announce fewer tags.             |
 | `webhook refused: its secret is not set or empty`   | No webhook is accepted.                                                      | Set the secret.                                                   |
-| `webhook payload refused`                           | A signed webhook is not JSON, or `tags` threw.                               | Fix `tags`, or what the source sends.                             |
+| `webhook payload refused`                           | A signed webhook is not JSON, `schema` refused it, or `tags` threw.          | Fix `schema` or `tags`, or what the source sends.                 |
 | `webhook refused: verify threw`                     | Your `verify` threw, as some libraries do on a wrong signature. Logged once. | Check `error` if real webhooks are refused.                       |
 | `webhook secret ignored: it holds no base64 key`    | `standardWebhooks` skips that secret.                                        | Copy the secret from the sender again.                            |
 | `image not served`, `image refused`, `not an image` | The source did not give an image that can be served.                         | Check `url` (without its query) and `reason`, `status` or `type`. |
