@@ -158,6 +158,39 @@ describe('the route', () => {
 		expect(hook).not.toHaveBeenCalled()
 	})
 
+	it.each([
+		['image not served', () => new Response(null, { status: 500 })],
+		['image refused', () => new Response(null, { status: 403 })],
+		['not an image', () => image('text/html')],
+	])('logs `%s` without the query', async (message, answer) => {
+		fetched.mockImplementation(async () => answer())
+		await call(search(`${source}?v=SECRET`))
+		expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({ message, url: source }))
+		expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('SECRET')
+	})
+
+	it('keeps the query and userinfo out of the error of a failed fetch', async () => {
+		fetched.mockRejectedValue(
+			new TypeError('Fetch API cannot load: ftp://u:SECRET@cdn.example.com/a.jpg?key=SECRET'),
+		)
+		await call()
+		expect(console.warn).toHaveBeenCalledWith({
+			message: 'image not served',
+			reason: 'TypeError: Fetch API cannot load: ftp://cdn.example.com/a.jpg?…',
+			url: source,
+		})
+	})
+
+	it('logs another request to the Images entrypoint without the query', async () => {
+		const entrypoint = new Images({} as never, {} as never)
+		Object.assign(entrypoint, { ctx: { props: { format: 'webp' } } })
+		await entrypoint.fetch(new Request('https://h/other?token=SECRET'))
+		expect(console.warn).toHaveBeenCalledWith({
+			message: 'image entrypoint got another request',
+			url: 'https://h/other',
+		})
+	})
+
 	it('keeps a versioned URL for good', async () => {
 		const response = await call(search(`${source}?v=1`))
 		expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')

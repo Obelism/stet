@@ -6,6 +6,7 @@ import {
 	type BudgetState,
 	type Priority,
 } from './budget.ts'
+import { checkNumber } from './check-number.ts'
 import { loadContext } from './context.ts'
 import { env } from './env.ts'
 
@@ -47,6 +48,12 @@ export function createSourceFetch(options: {
 	timeout?: number
 }) {
 	const { timeout = 8000 } = options
+	checkNumber(
+		`\`timeout\` of createSourceFetch "${options.name}"`,
+		timeout,
+		(n) => n >= 1,
+		'a number of milliseconds, at least 1',
+	)
 	const limiter = () => env.RATE_LIMITER.getByName(options.name)
 	const acquire = async (priority: Priority) => {
 		try {

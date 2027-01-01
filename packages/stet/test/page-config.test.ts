@@ -47,7 +47,7 @@ describe('readPageConfig', () => {
 		['a method', '{ maxAge() {}, swr: 1 }', /is not a literal/],
 		['uncachedParams', '{ maxAge: 1, swr: 1, uncachedParams: () => true }', /is a function/],
 		['an unknown key', '{ maxage: 1, swr: 1 }', /`maxage` is not part of a policy/],
-		['a string lifetime', "{ maxAge: '1', swr: 1 }", /has to be a number of seconds/],
+		['a string lifetime', "{ maxAge: '1', swr: 1 }", /has to be a whole number of seconds/],
 		['one search param', "{ maxAge: 1, swr: 1, searchParams: 'q' }", /array of strings/],
 		['no swr', '{ maxAge: 1 }', /needs `maxAge` and `swr`/],
 	])('rejects %s, naming the file and line', (_, source, message) => {
@@ -231,7 +231,7 @@ describe('an export that would be missed', () => {
 	it.each(['1e999', '1e308 * 10', '0 - 1'])('refuses a lifetime of %s', (maxAge) => {
 		const code = `${dynamic}export const pageCache = { maxAge: ${maxAge}, swr: 1 }`
 		expect(() => readPageConfig('./pages/a.tsx', 'src/pages/a.tsx', code)).toThrow(
-			'`pageCache.maxAge` has to be a number of seconds.',
+			'`pageCache.maxAge` has to be a whole number of seconds, 0 or more.',
 		)
 	})
 })

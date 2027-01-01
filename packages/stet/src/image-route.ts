@@ -1,3 +1,4 @@
+import { checkNumber } from './check-number.ts'
 import { IMAGE_PATH, IMAGE_WIDTHS } from './image-shared.ts'
 
 export type ImageFormat = 'avif' | 'webp' | 'other'
@@ -67,6 +68,39 @@ const TYPES = new Set(['image/avif', 'image/webp', 'image/jpeg', 'image/png', 'i
 /** Escapes a source may decode into another path than the one that was checked. */
 const HIDDEN_PATH = /%(?:2e|2f|5c|25)/i
 const YEAR = 31_536_000
+
+/** For the log. A query can hold a signature or token. */
+export const withoutQuery = (url: URL) => url.origin + url.pathname
+
+// workerd's error for an address it can't fetch quotes all of it
+const withoutSecrets = (error: unknown) =>
+	String(error)
+		.replace(/[?#][^\s'"]+/g, '?…')
+		.replace(/\/\/[^/\s'"]*@/g, '//')
+
+export function checkImageOptions({ maxBytes, timeout, qualities }: ImageOptions) {
+	if (maxBytes !== undefined) {
+		checkNumber('`images.maxBytes`', maxBytes, (n) => n >= 1, 'a number of bytes, at least 1')
+	}
+	if (timeout !== undefined) {
+		checkNumber('`images.timeout`', timeout, (n) => n >= 1, 'a number of milliseconds, at least 1')
+	}
+	if (qualities === undefined) {
+		return
+	}
+	if (!Array.isArray(qualities)) {
+		throw new Error('`images.qualities` has to be an array of numbers')
+	}
+	// 0 would be left out of the cache key, and reach no `load`
+	for (const quality of qualities) {
+		checkNumber(
+			'Each of `images.qualities`',
+			quality,
+			(n) => Number.isFinite(n) && n > 0,
+			'a number above 0',
+		)
+	}
+}
 
 /** `undefined` for anything that is not exactly what the component asks for. */
 export function parseImageRequest(
@@ -195,7 +229,7 @@ export async function fetchImage(
 	// The browser can still try the source itself. The URL has passed the allowlist
 	let fallback = url.href
 	const sendToSource = (reason: string) => {
-		console.warn({ message: 'image not served', reason, url: url.href })
+		console.warn({ message: 'image not served', reason, url: withoutQuery(url) })
 		return refuse(302, 0, { Location: fallback })
 	}
 
@@ -222,14 +256,14 @@ export async function fetchImage(
 			if (response.status === 429 || response.status === 408 || response.status >= 500) {
 				return sendToSource(`status ${response.status}`)
 			}
-			console.warn({ message: 'image refused', status: response.status, url: url.href })
+			console.warn({ message: 'image refused', status: response.status, url: withoutQuery(url) })
 			// Redirects end here too: they could leave the allowlist
 			return response.status >= 400 ? refuse(404, 60) : refuse(502)
 		}
 		const type = response.headers.get('Content-Type')?.split(';')[0]!.trim().toLowerCase()
 		if (!type || !TYPES.has(type)) {
 			await response.body?.cancel()
-			console.warn({ message: 'not an image', type, url: url.href })
+			console.warn({ message: 'not an image', type, url: withoutQuery(url) })
 			return refuse(502)
 		}
 		if (type === 'image/avif' && format !== 'avif') {
@@ -260,7 +294,7 @@ export async function fetchImage(
 		}
 		return new Response(body, { headers: answer })
 	} catch (error) {
-		return sendToSource(String(error))
+		return sendToSource(withoutSecrets(error))
 	}
 }
 
@@ -275,7 +309,7 @@ export async function overLimit(url: string, ip: string | null, { limit }: Image
 			return refuse(429, 0, { 'Retry-After': '60' })
 		}
 	} catch (error) {
-		console.warn({ message: 'image limit failed', error: String(error) })
+		console.warn({ message: 'image limit failed', error: withoutSecrets(error) })
 	}
 }
 

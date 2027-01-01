@@ -1,4 +1,5 @@
 import type { CreatePagesConfig } from 'waku/router'
+import { checkSeconds } from './check-number.ts'
 
 export type PagePolicy = {
 	/** Seconds the edge serves the page as fresh. */
@@ -131,6 +132,22 @@ const listedEntries = (listed: PagePolicies) =>
 		([path, policy]) => [withoutGroups(path.split('/').filter(Boolean)), policy] as const,
 	)
 
+/** As `pageCache` exports are checked while building. */
+function checkPolicies(listed: PagePolicies) {
+	for (const [path, policy] of Object.entries(listed) as [string, PagePolicy | undefined][]) {
+		// Left out on purpose, such as outside production
+		if (!policy) {
+			continue
+		}
+		const { maxAge, swr, staleIfError } = policy
+		checkSeconds(`\`pages['${path}'].maxAge\``, maxAge)
+		checkSeconds(`\`pages['${path}'].swr\``, swr)
+		if (staleIfError !== undefined) {
+			checkSeconds(`\`pages['${path}'].staleIfError\``, staleIfError)
+		}
+	}
+}
+
 /**
  * Every route of the app, most specific first, so that an uncached route is
  * never taken for a cached one with a param in the same place.
@@ -148,6 +165,7 @@ export function pageRoutes(
 		const { kind, path } = readRouteFile(file)
 		return kind === 'page' || kind === 'api' ? { file, path, api: kind === 'api' } : []
 	})
+	checkPolicies(listed)
 	const policies = new Map(listedEntries(listed))
 	for (const path of policies.keys()) {
 		if (!routes.some((route) => !route.api && route.path === path)) {

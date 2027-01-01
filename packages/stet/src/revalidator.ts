@@ -207,16 +207,37 @@ export class Revalidator extends DurableObject {
 
 const revalidator = () => env.REVALIDATOR.getByName('revalidator')
 
+const READ_LIMIT_MS = 3000
+
+/**
+ * For reads only: a write given up on may still happen. An object that hangs would
+ * otherwise hold up pages and data without end.
+ */
+async function withinLimit<T>(answer: Promise<T>) {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	const expired = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`Revalidator did not answer within ${READ_LIMIT_MS} ms`)),
+			READ_LIMIT_MS,
+		)
+	})
+	try {
+		return await Promise.race([answer, expired])
+	} finally {
+		clearTimeout(timer)
+	}
+}
+
 export const enqueueRevalidation = (tags: string[]) => revalidator().enqueue(tags)
 
 export const revalidationStats = () => revalidator().stats()
 
-export const signingKey = () => revalidator().signingKey()
+export const signingKey = () => withinLimit(revalidator().signingKey())
 
 /** When that can't be told, it is not. */
 export async function isPurged(tags: string[] | null, changedAt: number) {
 	try {
-		return await revalidator().purged(tags, changedAt)
+		return await withinLimit(revalidator().purged(tags, changedAt))
 	} catch (error) {
 		console.error({ message: 'revalidator unavailable, reads stay fresh', error: String(error) })
 		return false
@@ -253,7 +274,7 @@ export async function settling(tags: string[]): Promise<{ window?: Window; remov
 		return { removedAt: 0 }
 	}
 	try {
-		const known = await revalidator().changes(tags)
+		const known = await withinLimit(revalidator().changes(tags))
 		const removedAt = known?.removedAt ?? known?.resetAt ?? 0
 		return {
 			window: known?.settled && !(consistent && known.pending) ? undefined : known,
@@ -285,7 +306,7 @@ export async function heldAnswer(key: string, resetAt: number) {
 		return
 	}
 	try {
-		return await holding(key).held(resetAt)
+		return await withinLimit(holding(key).held(resetAt))
 	} catch (error) {
 		console.error({ message: 'held answer unavailable', error: String(error) })
 	}
