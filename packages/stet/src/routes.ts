@@ -161,17 +161,15 @@ export function pageRoutes(
 			policies.set(path, policy)
 		}
 	}
-	return (
-		routes
-			// Waku gives a page precedence over an API route of the same shape
-			.sort((a, b) => Number(a.api) - Number(b.api))
-			.map(({ path, api }) => ({
-				path,
-				spec: toSpec(path),
-				policy: api ? undefined : policies.get(path),
-			}))
-			.sort(byPriority)
-	)
+	return routes
+		// Waku gives a page precedence over an API route of the same shape
+		.sort((a, b) => Number(a.api) - Number(b.api))
+		.map(({ path, api }) => ({
+			path,
+			spec: toSpec(path),
+			policy: api ? undefined : policies.get(path),
+		}))
+		.sort(byPriority)
 }
 
 /** One warning for each route that has a policy both ways. */
