@@ -536,7 +536,7 @@ describe('12. Waku awaits a server function before it answers: `updateTags` sets
 
 	/** The `Cookie` a browser would send after this answer. */
 	const cookieOf = (response: { headers: { get(name: string): string | null } }) =>
-		/__Host-stet-fresh=[^;]+/.exec(response.headers.get('set-cookie') ?? '')?.[0] ?? ''
+		/__Host-stet-fresh-\w+=[^;]+/.exec(response.headers.get('set-cookie') ?? '')?.[0] ?? ''
 
 	const call = (name: string, body: string, location?: string) =>
 		app.send(`/RSC/F/${actionFile}/${name}.txt`, {
@@ -587,7 +587,7 @@ describe('12. Waku awaits a server function before it answers: `updateTags` sets
 		assert.ok(saved.body.includes(text), saved.body)
 		assert.match(
 			saved.headers.get('set-cookie')!,
-			/^__Host-stet-fresh=[\w.-]+; Max-Age=900; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+			/^__Host-stet-fresh-\w+=[\w.-]+; Max-Age=900; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
 		)
 		assert.match(saved.headers.get('cache-control')!, /^private/)
 		cookie = cookieOf(saved)
@@ -666,7 +666,7 @@ describe('12. Waku awaits a server function before it answers: `updateTags` sets
 			await sleep(1000)
 			own = await app.send('/about', { headers: { cookie } })
 		}
-		assert.match(own.headers.get('set-cookie')!, /^__Host-stet-fresh=; Max-Age=0;/)
+		assert.match(own.headers.get('set-cookie')!, /^__Host-stet-fresh-\w+=; Max-Age=0;/)
 		assert.ok(own.headers.get('cf-cache-status'))
 		assert.ok(own.body.includes(text))
 		await app.idle()

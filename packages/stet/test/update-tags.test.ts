@@ -142,7 +142,10 @@ const request = (path: string, init: { method?: string; cookie?: string; etag?: 
 
 /** The `Cookie` a browser would send after this answer. */
 const cookieOf = (response: Response) =>
-	/__Host-stet-fresh=[^;]+/.exec(response.headers.get('Set-Cookie') ?? '')?.[0] ?? ''
+	response.headers
+		.getSetCookie()
+		.map((cookie) => /^__Host-stet-fresh-\w+=[^;]+/.exec(cookie)?.[0])
+		.find(Boolean) ?? ''
 
 async function save(tags: string[], cookie?: string, method = 'POST') {
 	const before = respond
@@ -183,7 +186,7 @@ describe('updateTags', () => {
 	it('queues the purge and sets a private cookie with the tags', async () => {
 		const response = await save(['Product:tee', 'two words'])
 		expect(response.headers.get('Set-Cookie')).toMatch(
-			/^__Host-stet-fresh=[\w-]+\.[\w-]{43}; Max-Age=900; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+			/^__Host-stet-fresh-[\da-f]{8}=[\w-]+\.[\w-]{43}; Max-Age=900; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
 		)
 		expect(response.headers.get('Cache-Control')).toBe('private, max-age=5')
 		expect(decode(cookieOf(response))).toEqual([Date.now(), ['product:tee', 'two%20words']])
@@ -260,8 +263,29 @@ describe('updateTags', () => {
 	it('merges a cookie that is there: tags together, the latest time', async () => {
 		const first = cookieOf(await save(['a']))
 		later(5)
-		const second = cookieOf(await save(['b', 'A'], first))
+		const response = await save(['b', 'A'], first)
+		const second = cookieOf(response)
+		expect(response.headers.getSetCookie()[0]).toMatch(`${first.split('=')[0]}=; Max-Age=0;`)
 		expect(decode(second)).toEqual([Date.now(), ['a', 'b']])
+	})
+
+	it('keeps both of two saves at once', async () => {
+		const both = [await save(['product:tee']), await save(['product:mug'])].map(cookieOf).join('; ')
+		durable.calls.length = 0
+		expect((await read(both)).price).toBe(11)
+		expect(durable.calls).toEqual(['purged'])
+		memo.current = undefined
+		expect((await read(both, 'mug')).price).toBe(21)
+	})
+
+	it('says nothing of a cookie it can not check', async () => {
+		const cookie = `__Host-stet-fresh-a=${btoa('[1000000,[]]')}.${'a'.repeat(43)}`
+		for (const binding of [undefined, { getByName: () => ({}) as never }]) {
+			env.REVALIDATOR = binding
+			expect((await read(cookie)).price).toBe(10)
+		}
+		expect(warned).not.toHaveBeenCalled()
+		expect(errored).not.toHaveBeenCalled()
 	})
 
 	it('marks all data when the tags are too many for a cookie', async () => {
@@ -279,12 +303,12 @@ describe('updateTags', () => {
 		const [payload, signature] = cookie.split('=')[1]!.split('.')
 		const other = btoa(JSON.stringify([Date.now(), ['product:mug']])).replace(/=+$/, '')
 		const cases = [
-			`__Host-stet-fresh=${other}.${signature}`,
-			`__Host-stet-fresh=${payload}.${'a'.repeat(43)}`,
-			`__Host-stet-fresh=${payload}.%%%`,
-			'__Host-stet-fresh=nonsense',
-			`stet-fresh=${payload}.${signature}`,
-			`x__Host-stet-fresh=${payload}.${signature}`,
+			`__Host-stet-fresh-a=${other}.${signature}`,
+			`__Host-stet-fresh-a=${payload}.${'a'.repeat(43)}`,
+			`__Host-stet-fresh-a=${payload}.%%%`,
+			'__Host-stet-fresh-a=nonsense',
+			`stet-fresh-a=${payload}.${signature}`,
+			`x__Host-stet-fresh-a=${payload}.${signature}`,
 		]
 		durable.calls.length = 0
 		for (const forged of cases) {
@@ -390,7 +414,7 @@ describe('updateTags', () => {
 
 describe('the end of the mark', () => {
 	const ended = (response: Response) =>
-		response.headers.get('Set-Cookie')?.startsWith('__Host-stet-fresh=; Max-Age=0;') ?? false
+		/^__Host-stet-fresh-\w+=; Max-Age=0;/.test(response.headers.get('Set-Cookie') ?? '')
 
 	const saved = async () => cookieOf(await save(['product:tee']))
 
@@ -413,6 +437,17 @@ describe('the end of the mark', () => {
 		expect(price).toBe(10)
 		expect(ended(response)).toBe(true)
 		expect(response.headers.get('Cache-Control')).toMatch(/^private/)
+	})
+
+	it('leaves the cookie of a newer save alone when a slow response clears an old one', async () => {
+		const old = await saved()
+		await flush()
+		later(50)
+		const { response } = await read(old)
+		const newer = await saved()
+		const cleared = response.headers.get('Set-Cookie')!.split('=')[0]
+		expect(cleared).toBe(old.split('=')[0])
+		expect(cleared).not.toBe(newer.split('=')[0])
 	})
 
 	it('uses the cached page in the same request', async () => {

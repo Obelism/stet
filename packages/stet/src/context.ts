@@ -40,7 +40,6 @@ export type RequestState = {
 	answered?: boolean
 	/** Reads of these tags go to the source. */
 	fresh?: Fresh
-	/** `updateTags` was called. */
 	saved?: boolean
 	/** Raised by `updateTags`: what was read before it is read again. */
 	revision: number
