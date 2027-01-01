@@ -36,6 +36,8 @@ export type Fresh = { changedAt: number; tags: Set<string> | null }
 
 export type RequestState = {
 	method: string
+	/** Runs a function as from before the app got the request. */
+	outside: <Result>(run: () => Result) => Result
 	/** The response is on its way, so no cookie can be added. */
 	answered?: boolean
 	/** Reads of these tags go to the source. */

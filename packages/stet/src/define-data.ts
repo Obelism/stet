@@ -155,7 +155,10 @@ const requestMemo = cache(() => new Map<string, Promise<unknown>>())
 /** Runs `load` in this isolate, with arguments and result as the cache would pass them. */
 async function loadDirect(definition: DataDefinition, args: string) {
 	const input = deserialize(args)
-	const result = await loadContext.run({ priority: 'miss' }, () => definition.load(input))
+	const load = () => loadContext.run({ priority: 'miss' }, () => definition.load(input))
+	// As in the Data entrypoint, whose results are for everyone: `load` can't read the request
+	const state = requestState.getStore()
+	const result = await (state ? state.outside(load) : load())
 	return { input, result: deserialize(serialize(result)) }
 }
 
