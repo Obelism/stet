@@ -160,6 +160,28 @@ describe('2. signed-in and draft requests reach the app as sent', () => {
 	})
 })
 
+describe('a personal part of a cached page, as a lazy slice', () => {
+	const app = running()
+
+	it('gives two visitors their own, and stores neither', async () => {
+		for (const name of ['Grace', 'Alan']) {
+			const headers = { cookie: `name=${name}` }
+			for (const { url } of FORMATS) {
+				for (let visit = 0; visit < 2; visit++) {
+					const page = await app.send(url('/greeting'), { headers })
+					assert.doesNotMatch(page.body, /Hello/)
+				}
+			}
+			const slice = await app.send('/RSC/S/hello.txt', { headers })
+			assert.ok(slice.body.includes(`Hello ${name}`), slice.body)
+			assert.equal(slice.headers.get('cache-control'), 'private, no-store')
+		}
+		const { ever } = await app.state()
+		assert.deepEqual(pageUrls(ever), FORMATS.map(({ url }) => ORIGIN + url('/greeting')).sort())
+		assert.ok(ever.every((entry) => !/Grace|Alan/.test(entry.body)))
+	})
+})
+
 describe('3. fallback content is not stored as a good page', () => {
 	const app = running()
 	const failures = [

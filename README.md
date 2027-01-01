@@ -133,6 +133,15 @@ the list carries its tag, so this renders them all again. A made-up path still
 makes a 404 entry of at most 60 seconds, so keep the per client rate limit of
 [Security](#security).
 
+### Personal parts
+
+A cached page is rendered without cookies, so a name or a cart count comes
+separately: a `<Slice lazy>` of a `render: 'dynamic'` slice, or a request from
+the browser. `apps/example/src/pages/cart.tsx` does the first. Waku fetches a
+lazy slice when it mounts: neither `requestRefresh()` nor a client navigation
+that keeps it mounted fetches it again. So give it a new `key` after a change,
+and sign in and out with a full page load.
+
 ### What runs when
 
 | The answer comes from    | `onRequest` and `bypass` run | Middleware and the render run | They see cookies and `Authorization` | `Cache-Control` to the visitor |

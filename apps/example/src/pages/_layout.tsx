@@ -10,6 +10,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 				<Link to="/products/tee">Tee</Link>
 				<Link to="/collections/tee">Collection</Link>
 				<Link to="/account">Account</Link>
+				<Link to="/cart">Cart</Link>
 			</nav>
 			<main>{children}</main>
 		</>
