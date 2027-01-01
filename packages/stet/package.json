@@ -23,6 +23,7 @@
 	},
 	"files": [
 		"dist",
+		"src",
 		"tsconfig.app.json"
 	],
 	"type": "module",

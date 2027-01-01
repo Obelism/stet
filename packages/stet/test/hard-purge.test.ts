@@ -79,7 +79,7 @@ function revalidator() {
 const load = async (headers: Record<string, string> = {}) => {
 	const data = new Data(undefined as never, undefined as never)
 	Object.assign(data, {
-		ctx: { props: { name: 'removable', version: 1, args: serializeArgs({}) } },
+		ctx: { props: { name: 'removable', version: 1, args: serializeArgs({}, 'test') } },
 	})
 	const response = await data.fetch(new Request('https://data.internal/removable', { headers }))
 	// `waitUntil` is a no-op here

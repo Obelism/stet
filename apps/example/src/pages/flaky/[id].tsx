@@ -1,3 +1,4 @@
+import type { PageCache } from '@obelism/stet'
 import { Suspense } from 'react'
 import type { PageProps } from 'waku/router'
 import { getFlaky } from '../../data/index.ts'
@@ -23,6 +24,6 @@ export default function FlakyPage({ params: { id } }: PageProps<'/flaky/[id]'>) 
 	)
 }
 
-export const pageCache = { maxAge: 5, swr: 20 }
+export const pageCache = { maxAge: 5, swr: 20 } satisfies PageCache
 
 export const getConfig = async () => ({ render: 'dynamic' }) as const

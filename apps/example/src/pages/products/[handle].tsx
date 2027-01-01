@@ -1,3 +1,4 @@
+import type { PageCache } from '@obelism/stet'
 import { env } from 'cloudflare:workers'
 import { Link } from 'waku'
 import type { PageProps } from 'waku/router'
@@ -27,6 +28,6 @@ export default async function ProductPage({ params: { handle } }: PageProps<'/pr
 	)
 }
 
-export const pageCache = { maxAge: 300, swr: 600 }
+export const pageCache = { maxAge: 300, swr: 600 } satisfies PageCache
 
 export const getConfig = async () => ({ render: 'dynamic' }) as const

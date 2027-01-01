@@ -182,7 +182,7 @@ describe('calls when the pages of a consistent source are visited', () => {
 	const visit = () => {
 		const data = new Data(undefined as never, undefined as never)
 		Object.assign(data, {
-			ctx: { props: { name: 'visited', version: 1, args: serializeArgs({}) } },
+			ctx: { props: { name: 'visited', version: 1, args: serializeArgs({}, 'test') } },
 		})
 		return data.fetch(new Request('https://data.internal/visited'))
 	}

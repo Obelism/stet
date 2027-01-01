@@ -30,6 +30,10 @@ describe('readPageConfig', () => {
 			),
 		],
 		['getConfig before it', `${dynamic}export const pageCache = { maxAge: 1, swr: 1 } satisfies P`],
+		[
+			'satisfies PageCache, with its type import',
+			`import type { PageCache } from '@obelism/stet'\n${page('{ maxAge: 1, swr: 1 } satisfies PageCache')}`,
+		],
 	])('accepts %s', (_, source) => {
 		expect(read(source).policy).toEqual({ maxAge: 1, swr: 1 })
 	})

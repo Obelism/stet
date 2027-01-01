@@ -19,26 +19,32 @@ import { refuseStaticElement } from './static-element.ts'
 import { encodeTag, fittingTags } from './tags.ts'
 import type { Versions } from './hold.ts'
 
+/** What `defineData` takes. */
 export type DataOptions<Args, Result> = {
+	/** Unique in the app: results are cached under it. */
 	name: string
-	/** Bump when the shape of the result changes. */
+	/** Bump when the shape of the result changes. @default 1 */
 	version?: number
-	/** Whether a cached result may be read by another deployment. */
+	/** Whether a cached result may be read by another deployment. @default true */
 	crossVersion?: boolean
 	/** Seconds a result is served without asking the source. */
 	maxAge: number
-	/** Seconds after that in which it is served when the source fails. */
+	/** Seconds after that in which it is served when the source fails. @default 604800, 7 days */
 	staleIfError?: number
 	/**
 	 * Also from the arguments, give a tag that any change to the result is
 	 * announced with: an old answer, or a `null`, may carry no other.
 	 */
 	tags: (result: Result, args: Args) => string[]
+	/**
+	 * Reads from the source, for everyone: it can't see the request. The result
+	 * has to be data, without functions or class instances.
+	 */
 	load: (args: Args) => Promise<Result>
 	/**
 	 * How new each thing in a result is, such as `{ 'product-1': updatedAt }`.
 	 * While the source settles, a result with an older one than was served is
-	 * refused, and one with a newer one is taken at once.
+	 * refused, and one with a newer one is taken at once. No versions by default.
 	 */
 	versions?: (result: Result, args: Args) => Versions
 }
@@ -58,6 +64,7 @@ export type DataDefinition = {
 
 export const registry = new Map<string, DataDefinition>()
 
+/** No result: the source failed and nothing cached could stand in. */
 export class DataUnavailableError extends Error {
 	override name = 'DataUnavailableError'
 }
@@ -151,6 +158,22 @@ function warnUntagged(definition: DataDefinition, result: unknown) {
 	)
 }
 
+// Only the last segment: a slug such as `undefined-behaviour` is no mistake
+const MISSING_VALUE = /(?:^|[:/-])(?:undefined|null|NaN|\[object(?: |%20)Object\])$/
+
+const warnedTag = new WeakSet<DataDefinition>()
+
+function warnBrokenTag(definition: DataDefinition, tags: string[]) {
+	const tag = tags.find((candidate) => MISSING_VALUE.test(candidate))
+	if (tag === undefined || warnedTag.has(definition)) {
+		return
+	}
+	warnedTag.add(definition)
+	console.warn(
+		`Data "${definition.name}" has the tag "${tag}", as if a value was missing where tags built it. Revalidating the tag you meant would not refresh this`,
+	)
+}
+
 const requestMemo = cache(() => new Map<string, Promise<unknown>>())
 
 /** Runs `load` in this isolate, with arguments and result as the cache would pass them. */
@@ -160,7 +183,7 @@ async function loadDirect(definition: DataDefinition, args: string) {
 	// As in the Data entrypoint, whose results are for everyone: `load` can't read the request
 	const state = requestState.getStore()
 	const result = await (state ? state.outside(load) : load())
-	return { input, result: deserialize(serialize(result)) }
+	return { input, result: deserialize(serialize(result, definition.name)) }
 }
 
 async function readData(definition: DataDefinition, args: string) {
@@ -270,6 +293,18 @@ async function fetchData(definition: DataDefinition, args: string) {
 /** Optional when `load` takes nothing, or may get `undefined`. */
 type CallArgs<Args> = undefined extends Args ? [args?: Args] : [args: Args]
 
+/**
+ * A cached read of a source. Call it at the top of a module, then call the
+ * function it returns where the data is needed.
+ *
+ * @example
+ * export const getProduct = defineData({
+ * 	name: 'product',
+ * 	maxAge: 300,
+ * 	tags: (_, handle: string) => [`product:${handle}`],
+ * 	load: (handle: string) => shop.product(handle),
+ * })
+ */
 export function defineData<Args, Result>(
 	options: DataOptions<Args, Result>,
 ): (...args: CallArgs<Args>) => Promise<Result> {
@@ -294,13 +329,18 @@ export function defineData<Args, Result>(
 			throw new Error(`Data "${definition.name}" cannot be called inside a load`)
 		}
 		refuseStaticElement(`Data "${definition.name}"`)
-		const serialized = serializeArgs(args)
+		const serialized = serializeArgs(args, definition.name)
 		if (isUncachedRuntime()) {
 			try {
 				const { input, result } = await loadDirect(definition, serialized)
 				// The build renders static pages, whose tags nothing reads
-				if (isDev() && !fittingTags(definition.tags(result, input)).length) {
-					warnUntagged(definition, result)
+				if (isDev()) {
+					const tags = fittingTags(definition.tags(result, input))
+					if (tags.length) {
+						warnBrokenTag(definition, tags)
+					} else {
+						warnUntagged(definition, result)
+					}
 				}
 				return result as Result
 			} catch (error) {

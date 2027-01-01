@@ -11,7 +11,10 @@ export function encodeTags(tags: string[]) {
 	return encoded
 }
 
-/** Returns once the tags are stored, a few seconds before they take effect. */
+/**
+ * Refreshes all data and pages with one of these tags. Returns once the tags are
+ * stored, a few seconds before they take effect.
+ */
 export async function revalidateTags(tags: string[]) {
 	await enqueueRevalidation(encodeTags(tags))
 }

@@ -1,3 +1,4 @@
+import type { PageCache } from '@obelism/stet'
 import { Suspense } from 'react'
 import type { PageProps } from 'waku/router'
 
@@ -17,6 +18,6 @@ export default function BrokenPage({ params: { id } }: PageProps<'/broken/[id]'>
 	)
 }
 
-export const pageCache = { maxAge: 300, swr: 600 }
+export const pageCache = { maxAge: 300, swr: 600 } satisfies PageCache
 
 export const getConfig = async () => ({ render: 'dynamic' }) as const

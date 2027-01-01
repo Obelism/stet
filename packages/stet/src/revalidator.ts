@@ -74,6 +74,7 @@ export const consistentSource = () => consistent
  * One object takes the tags to purge. Others, one per data key, hold what was
  * accepted for that key while its source settles.
  */
+/** The Durable Object that queues and purges revalidated tags. Export it from your Worker. */
 export class Revalidator extends DurableObject {
 	private store = this.ctx.storage.kv as Store
 	private flushing = false
@@ -230,6 +231,7 @@ async function withinLimit<T>(answer: Promise<T>) {
 
 export const enqueueRevalidation = (tags: string[]) => revalidator().enqueue(tags)
 
+/** `calls`: purge and invalidate calls made so far. `pending`: tags still waiting. */
 export const revalidationStats = () => revalidator().stats()
 
 export const signingKey = () => withinLimit(revalidator().signingKey())

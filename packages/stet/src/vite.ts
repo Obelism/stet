@@ -19,18 +19,23 @@ export function stet({
 	 * of `cloudflare.config.ts`), `src/worker.ts`, or the one of this package.
 	 */
 	worker?: string
+	/** Vite plugins, placed before the Cloudflare ones. @default [] */
 	plugins?: unknown[]
 	/**
 	 * Workers to run next to the app under `waku dev`: the paths of Wrangler
 	 * configs, or Worker configs with `@cloudflare/vite-plugin` 2.
+	 *
+	 * @default []
 	 */
 	devWorkers?: (string | WorkerDefinition)[]
-	/** The order of the app's CSS layers, lowest first. */
+	/** The order of the app's CSS layers, lowest first. @default [] */
 	cssLayers?: string[]
 	/**
 	 * Every page is static: no cache, KV or Durable Objects. Anything that would
 	 * need them fails the build. Static files are served without running the
 	 * Worker, so `onRequest` can't guard them.
+	 *
+	 * @default false
 	 */
 	static?: boolean
 	/**

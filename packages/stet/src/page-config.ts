@@ -1,6 +1,6 @@
 import { parse } from './app-facts.ts'
 import { isSeconds, SECONDS_RULE } from './check-number.ts'
-import { readRouteFile, type FileKind, type PagePolicy } from './routes.ts'
+import { PAGE_CACHE_KEYS, readRouteFile, type FileKind, type PagePolicy } from './routes.ts'
 
 /** The parts of the AST that are read, all optional so that the parser's nodes fit. */
 type Node = { type: string; start: number } & Partial<
@@ -34,7 +34,7 @@ type Node = { type: string; start: number } & Partial<
 
 export type PageConfig = { policy?: PagePolicy; warnings: string[] }
 
-const KEYS = ['maxAge', 'swr', 'staleIfError', 'searchParams']
+const KEYS: readonly string[] = PAGE_CACHE_KEYS
 const USE_LIST = 'Declare the policy of this page in `pages` of createWorker instead.'
 
 const NOT_A_PAGE: Record<Exclude<FileKind, 'page'>, string> = {

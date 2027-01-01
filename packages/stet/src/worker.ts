@@ -73,6 +73,7 @@ const CLIENT_HEADER = 'X-Image-Client'
 /** A declared type: the classes' own has the protected members of their base. */
 type Entrypoint<Class, Props> = new (ctx: ExecutionContext<Props>, env: unknown) => Class
 
+/** For a Worker entry of your own: export its `handler` and entrypoints. */
 export function createWorker(options: StetOptions & { waku: Waku }) {
 	setStatic(isStatic)
 	const { waku } = options

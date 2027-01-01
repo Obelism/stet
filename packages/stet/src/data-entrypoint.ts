@@ -154,6 +154,7 @@ const headersFor = (
 	...(tags.length && { 'Cache-Tag': tags.join(','), [DATA_TAGS_HEADER]: tags.join(',') }),
 })
 
+/** The entrypoint that reads and caches data. Export it from your Worker. */
 export class Data extends PurgeableEntrypoint<DataProps> {
 	override async fetch(request: Request) {
 		const { name, version, args, build } = this.ctx.props
@@ -235,7 +236,7 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 		let versions: Answer['versions']
 		try {
 			versions = definition.versions(result, input)
-			body = serialize(result)
+			body = serialize(result, name)
 			tags = fittingTags(definition.tags(result, input))
 		} catch (error) {
 			console.error({ message: 'data result rejected', data: name, error: String(error) })
