@@ -79,7 +79,7 @@ until yours is merged.
 2. Publish it right before you merge. Your pull request's docs check fails until
    then: run it again after publishing.
 3. After the release, promote the entries to `production`. The nightly check
-   compares `production` with `main`.
+   compares `production` with the latest release.
 
 Only `src/**/*.ts(x)` samples are typechecked. Configs come from this repository:
 a change to one in the docs has to be made in the fixtures too.
