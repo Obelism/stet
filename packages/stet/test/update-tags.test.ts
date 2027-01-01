@@ -24,11 +24,13 @@ vi.mock(import('react'), async (original) => ({
 
 const source = new Map<string, number>()
 let sourceDown = false
+let onLoad: (() => void) | undefined
 const getPrice = defineData({
 	name: 'price',
 	maxAge: 300,
 	tags: (_: number | null, { handle }: { handle: string }) => [`Product:${handle}`],
 	load: async ({ handle }) => {
+		onLoad?.()
 		if (sourceDown) {
 			throw new Error('down')
 		}
@@ -113,6 +115,7 @@ beforeEach(() => {
 	env.REVALIDATOR = { getByName: () => durable.stub }
 	source.set('tee', 11).set('mug', 21).set('new', 30)
 	sourceDown = false
+	onLoad = undefined
 	runtime.uncached = false
 	memo.current = undefined
 	seen.length = 0
@@ -247,6 +250,23 @@ describe('updateTags', () => {
 	it('counts the tags of a cached null', async () => {
 		const cookie = cookieOf(await save(['product:new']))
 		expect((await read(cookie, 'new')).price).toBe(30)
+	})
+
+	it.each(['waku dev', 'a save'])('keeps the request from a load in %s', async (where) => {
+		// As Waku holds what `getRequest` gives
+		const waku = new AsyncLocalStorage<string>()
+		const inLoad = vi.fn()
+		onLoad = () => inLoad(waku.getStore())
+		runtime.uncached = where === 'waku dev'
+		respond = () =>
+			waku.run('the visitor', async () => {
+				await updateTags(['product:tee'])
+				await getPrice({ handle: 'tee' })
+				expect(waku.getStore()).toBe('the visitor')
+				return new Response('saved')
+			})
+		await request('/save', { method: 'POST' })
+		expect(inLoad.mock.calls).toEqual([[undefined]])
 	})
 
 	it('uses the cached answer when the source fails, and says so once', async () => {

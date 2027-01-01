@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { requestState, type Fresh, type RequestState } from './context.ts'
 import { env, isUncachedRuntime } from './env.ts'
 import { withResponseHeaders } from './gateway.ts'
@@ -155,7 +156,11 @@ async function readCookies(state: RequestState, request: Request) {
 
 /** Runs `respond` with what the request's cookies say, and gives its response the new one. */
 export function withFreshness(request: Request, respond: () => Promise<Response>) {
-	const state: RequestState = { method: request.method, revision: 0 }
+	const state: RequestState = {
+		method: request.method,
+		outside: AsyncLocalStorage.snapshot(),
+		revision: 0,
+	}
 	return requestState.run(state, async () => {
 		const { ended, held } = await readCookies(state, request)
 		const response = await respond()
