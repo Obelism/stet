@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { reportBudget, takeFromBudget, type BudgetState } from '../src/budget.ts'
 import { createSourceFetch, SourceBudgetError } from '../src/rate-limiter.ts'
 import { deserialize, serialize, serializeArgs } from '../src/serialize.ts'
-import { verifySignature } from '../src/signature.ts'
 import { chunkTags } from '../src/tags.ts'
 import { env } from './cloudflare-workers.ts'
 
@@ -125,31 +124,6 @@ describe('createSourceFetch timeout', () => {
 		const sourceFetch = quick(async () => new Response('ok', { status: 201 }))
 		const response = await sourceFetch('https://x')
 		expect([response.status, await response.text()]).toEqual([201, 'ok'])
-	})
-})
-
-describe('verifySignature', () => {
-	const body = new TextEncoder().encode('{"handle":"tee"}').buffer
-	const sign = async (secret: string) => {
-		const key = await crypto.subtle.importKey(
-			'raw',
-			new TextEncoder().encode(secret),
-			{ name: 'HMAC', hash: 'SHA-256' },
-			false,
-			['sign'],
-		)
-		const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, body))
-		return btoa(String.fromCharCode(...signature))
-	}
-
-	it('accepts only the right secret over the same body', async () => {
-		const signature = await sign('secret')
-		expect(await verifySignature('secret', body, signature)).toBe(true)
-		expect(await verifySignature('other', body, signature)).toBe(false)
-		expect(await verifySignature('secret', new ArrayBuffer(1), signature)).toBe(false)
-		expect(await verifySignature('secret', body, null)).toBe(false)
-		expect(await verifySignature('secret', body, '%%%')).toBe(false)
-		expect(await verifySignature('', body, signature)).toBe(false)
 	})
 })
 

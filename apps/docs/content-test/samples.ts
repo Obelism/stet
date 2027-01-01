@@ -16,6 +16,7 @@ const SECRETS = [
 	'SHOPIFY_WEBHOOK_SECRET',
 	'CONTENT_DELIVERY_TOKEN',
 	'CONTENT_WEBHOOK_SECRET',
+	'SANITY_WEBHOOK_SECRET',
 ]
 
 // Content is text an editor publishes, and configs run: only source is taken from
