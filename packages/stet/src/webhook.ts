@@ -38,18 +38,9 @@ function refusePayload(error: string) {
 	return new Response('Invalid payload', { status: 400 })
 }
 
-export function createWebhook(
-	options: {
-		/** Only says what changed: the payload is never stored. */
-		tags: (payload: unknown, headers: Headers) => string[]
-	} & (
-		| (HmacOptions & { verify?: never })
-		| ({ verify: WebhookVerify } & { [Key in keyof HmacOptions]?: never })
-	),
-) {
-	const verifyHmac = options.verify ? undefined : hmacVerifier(options)
+function ownVerifier(verify: WebhookVerify) {
 	let warned = false
-	const verifyOwn = async (verify: WebhookVerify, text: string, request: Request) => {
+	return async ({ text, request }: { text: string; request: Request }) => {
 		try {
 			// A result object or a string is no yes
 			return (await verify(text, request)) === true
@@ -62,16 +53,25 @@ export function createWebhook(
 			return false
 		}
 	}
+}
+
+export function createWebhook(
+	options: {
+		/** Only says what changed: the payload is never stored. */
+		tags: (payload: unknown, headers: Headers) => string[]
+	} & (
+		| (HmacOptions & { verify?: never })
+		| ({ verify: WebhookVerify } & { [Key in keyof HmacOptions]?: never })
+	),
+) {
+	const verify = options.verify ? ownVerifier(options.verify) : hmacVerifier(options)
 	return async (request: Request) => {
 		const body = await readBody(request)
 		if (!body) {
 			return new Response('Payload too large', { status: 413 })
 		}
 		const text = new TextDecoder().decode(body)
-		const verified = options.verify
-			? await verifyOwn(options.verify, text, request)
-			: await verifyHmac!(body, request.headers)
-		if (!verified) {
+		if (!(await verify({ body, text, request }))) {
 			return new Response('Invalid signature', { status: 401 })
 		}
 		let payload: unknown

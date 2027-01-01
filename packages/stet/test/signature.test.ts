@@ -32,10 +32,12 @@ const mac = (secret: string | Buffer, data: string, hash = 'sha256') =>
 	createHmac(hash, secret).update(data)
 
 const check = (options: Omit<HmacOptions, 'header'>, body: string, value?: string) =>
-	hmacVerifier({ header: 'x-signature', ...options })(
-		new TextEncoder().encode(body).buffer,
-		new Headers(value === undefined ? {} : { 'x-signature': value }),
-	)
+	hmacVerifier({ header: 'x-signature', ...options })({
+		body: new TextEncoder().encode(body).buffer,
+		request: new Request('https://a.test/', {
+			headers: value === undefined ? {} : { 'x-signature': value },
+		}),
+	})
 
 describe('HMAC of the body', () => {
 	it('accepts the published vector of GitHub', async () => {

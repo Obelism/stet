@@ -37,10 +37,6 @@ function setSecrets(secret: Secret) {
 	}
 }
 
-const fromBinary = (binary: string) =>
-	Uint8Array.from(binary, (character) => character.charCodeAt(0))
-
-/** Nothing if the text is not in this encoding. */
 function decode(text: string, encoding: NonNullable<HmacOptions['encoding']>) {
 	if (encoding === 'hex') {
 		return /^(?:[\da-f]{2})+$/i.test(text)
@@ -52,7 +48,8 @@ function decode(text: string, encoding: NonNullable<HmacOptions['encoding']>) {
 		return
 	}
 	try {
-		return fromBinary(atob(url ? text.replaceAll('-', '+').replaceAll('_', '/') : text))
+		const binary = atob(url ? text.replaceAll('-', '+').replaceAll('_', '/') : text)
+		return Uint8Array.from(binary, (character) => character.charCodeAt(0))
 	} catch {
 		return
 	}
@@ -75,13 +72,12 @@ async function matches(
 	return false
 }
 
-/** Checks the HMAC of the raw body that a header holds. */
 export function hmacVerifier(options: HmacOptions) {
 	const { header, encoding = 'base64', hash = 'SHA-256', prefix = '' } = options
 	const secrets = setSecrets(options.secret)
-	return async (body: ArrayBuffer, headers: Headers) => {
+	return async ({ body, request }: { body: ArrayBuffer; request: Request }) => {
 		const keys = secrets().map((secret) => ENCODER.encode(secret))
-		const value = headers.get(header)
+		const value = request.headers.get(header)
 		if (!value?.startsWith(prefix)) {
 			return false
 		}
