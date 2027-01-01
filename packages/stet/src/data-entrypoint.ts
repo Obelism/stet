@@ -191,7 +191,13 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 			}
 			// Its ETag is its own, so a recovered source can never answer 304 to it
 			return new Response(served.body, {
-				headers: headersFor(definition, served, 'fallback', !!window?.resetAt),
+				// Unless the revalidator answered, it may be what was removed
+				headers: headersFor(
+					definition,
+					served,
+					'fallback',
+					!!window?.resetAt || !!window?.unavailable,
+				),
 			})
 		}
 
@@ -214,7 +220,7 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 						definition,
 						answer,
 						state,
-						!!window?.resetAt,
+						!!window?.resetAt || !!window?.unavailable,
 						window?.unavailable,
 					)
 					return matchesEtag(ifNoneMatch, headers.ETag)

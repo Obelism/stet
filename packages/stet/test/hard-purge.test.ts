@@ -270,7 +270,10 @@ describe('what a removal leaves', () => {
 		later(AFTER_WINDOW)
 		lost = true
 		down = true
-		expect(await shown(await load())).toEqual(['tee'])
+		const response = await load()
+		// It may be what was removed, so it is not kept longer than that
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=15, stale-if-error=0')
+		expect(await shown(response)).toEqual(['tee'])
 		expect(console.error).toHaveBeenCalledWith(
 			expect.objectContaining({ message: 'revalidator unavailable, treated as settling' }),
 		)
