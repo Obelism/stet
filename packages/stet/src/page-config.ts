@@ -1,4 +1,5 @@
 import { parse } from './app-facts.ts'
+import { isSeconds, SECONDS_RULE } from './check-number.ts'
 import { readRouteFile, type FileKind, type PagePolicy } from './routes.ts'
 
 /** The parts of the AST that are read, all optional so that the parser's nodes fit. */
@@ -343,8 +344,8 @@ export function readPageConfig(file: string, path: string, code: string): PageCo
 			if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
 				fail(property, '`pageCache.searchParams` has to be an array of strings.')
 			}
-		} else if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-			fail(property, `\`pageCache.${key}\` has to be a number of seconds.`)
+		} else if (!isSeconds(value)) {
+			fail(property, `\`pageCache.${key}\` has to be ${SECONDS_RULE}.`)
 		}
 		policy[key!] = value
 	}

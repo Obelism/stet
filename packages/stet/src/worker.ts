@@ -18,11 +18,13 @@ import {
 import { withResponseHeaders } from './gateway.ts'
 import {
 	acceptedFormat,
+	checkImageOptions,
 	fetchImage,
 	isImageRequest,
 	overLimit,
 	parseImageRequest,
 	refuse,
+	withoutQuery,
 	type ImageOptions,
 } from './image-route.ts'
 import { IMAGE_PATH } from './image-shared.ts'
@@ -90,6 +92,9 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		setPurgeBudget(options.purgeBudget)
 	}
 	setSettle(options.settle ?? 30)
+	if (options.images) {
+		checkImageOptions(options.images)
+	}
 
 	class App extends PurgeableEntrypoint<AppProps> {
 		override async fetch(request: Request) {
@@ -368,7 +373,7 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 					? parseImageRequest(url, images)
 					: undefined
 			if (!image) {
-				console.warn({ message: 'image entrypoint got another request', url: request.url })
+				console.warn({ message: 'image entrypoint got another request', url: withoutQuery(url) })
 			}
 			// Here only what the cache does not have arrives
 			const response = image

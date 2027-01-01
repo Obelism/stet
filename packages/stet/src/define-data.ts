@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import { checkNumber, checkSeconds } from './check-number.ts'
 import { collector, loadContext, requestState } from './context.ts'
 import {
 	DATA_REMOVED_HEADER,
@@ -272,12 +273,17 @@ type CallArgs<Args> = undefined extends Args ? [args?: Args] : [args: Args]
 export function defineData<Args, Result>(
 	options: DataOptions<Args, Result>,
 ): (...args: CallArgs<Args>) => Promise<Result> {
+	const { name, maxAge, version = 1, staleIfError = 7 * 86_400 } = options
+	checkSeconds(`defineData "${name}": \`maxAge\``, maxAge)
+	checkSeconds(`defineData "${name}": \`staleIfError\``, staleIfError)
+	// `NaN` is never equal to itself, so the Data entrypoint would not know it
+	checkNumber(`defineData "${name}": \`version\``, version, Number.isFinite, 'a finite number')
 	const definition: DataDefinition = {
-		version: 1,
 		crossVersion: true,
 		versions: () => ({}),
-		staleIfError: 7 * 86_400,
 		...options,
+		version,
+		staleIfError,
 		tags: (result: unknown, args: unknown) =>
 			options.tags(result as Result, args as Args).map(encodeTag),
 	}

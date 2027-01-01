@@ -448,9 +448,9 @@ after its first change, or 10 seconds after the last flush, and then every 10
 seconds as far as the budget allows. Set `settle` above the longest the source
 has been seen to waver. During that time a shown page reloads its data every 15
 seconds, and renders about once a second.
-When the `Revalidator` can not be reached, data is cached for at most 10 seconds
-and pages for 5, without `stale-while-revalidate`. When the source fails too, both
-are cached for 15.
+When the `Revalidator` can not be reached, or does not answer within 3 seconds,
+data is cached for at most 10 seconds and pages for 5, without
+`stale-while-revalidate`. When the source fails too, both are cached for 15.
 With `debugDataReads` (`src/stet.ts`), such a page has an `X-Data-Reads`
 header: for each data it read, the state, the start of the ETag and the cache
 status.
@@ -574,26 +574,26 @@ page names its `path`, never the query, and has `payload: true` for the
 navigation payload of that page. Page lines at `info` level are meant so. These
 need a look:
 
-| Message                                             | What it means                                                                | What to do                                                 |
-| --------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `page not cached` (warn)                            | Every visit renders this page. `reason` says why, see below.                 | Fix what `reason` names.                                   |
-| `page would not be cached when deployed` (dev)      | A page with a policy sets a cookie.                                          | Set it in `onRequest`, or remove the policy.               |
-| `page refresh failed`                               | Visitors keep the old page. After a render error, Waku's line has the error. | Fix the error of that `path`.                              |
-| `page entrypoint did not run`, `... failed`         | The page was rendered without the page cache.                                | Nothing just after a deploy. Look into it when it goes on. |
-| `Data "..." answered ... with no tags` (dev)        | A `null` or empty answer can't be revalidated before its `maxAge`.           | Give it a tag from the arguments of `load`.                |
-| `data load failed`                                  | `load` threw. An older answer is served if there is one.                     | Check the source and the `error`.                          |
-| `data result rejected`                              | A result, its tags or its versions can't be stored.                          | Fix what `error` names.                                    |
-| `data entrypoint did not answer`, `... failed`      | `load` ran without the data cache.                                           | Nothing during a deploy. Look into it when it goes on.     |
-| `source budget exhausted`                           | A call to `source` was not made, to stay within its rate limit.              | Cache longer, or call the source less.                     |
-| `rate limiter unavailable`                          | The source is called without a limit.                                        | Check the `RateLimiter` binding.                           |
-| `revalidator unavailable, treated as settling`      | Pages and data are cached briefly.                                           | Check the `Revalidator` binding.                           |
-| `revalidation failed`                               | A purge failed and is tried again after `retryInMs`.                         | Check the `error` when `failures` keeps rising.            |
-| `revalidation waits for the purge budget`           | Changes take `delayMs` longer to show.                                       | Nothing, unless it goes on: then announce fewer tags.      |
-| `webhook refused: its secret is not set or empty`   | No webhook is accepted.                                                      | Set the secret.                                            |
-| `webhook payload refused`                           | A signed webhook is not JSON, or `tags` threw.                               | Fix `tags`, or what the source sends.                      |
-| `webhook refused: verify threw`                     | Your `verify` threw, as some libraries do on a wrong signature. Logged once. | Check `error` if real webhooks are refused.                |
-| `webhook secret ignored: it holds no base64 key`    | `standardWebhooks` skips that secret.                                        | Copy the secret from the sender again.                     |
-| `image not served`, `image refused`, `not an image` | The source did not give an image that can be served.                         | Check `url` and `reason`, `status` or `type`.              |
+| Message                                             | What it means                                                                | What to do                                                        |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `page not cached` (warn)                            | Every visit renders this page. `reason` says why, see below.                 | Fix what `reason` names.                                          |
+| `page would not be cached when deployed` (dev)      | A page with a policy sets a cookie.                                          | Set it in `onRequest`, or remove the policy.                      |
+| `page refresh failed`                               | Visitors keep the old page. After a render error, Waku's line has the error. | Fix the error of that `path`.                                     |
+| `page entrypoint did not run`, `... failed`         | The page was rendered without the page cache.                                | Nothing just after a deploy. Look into it when it goes on.        |
+| `Data "..." answered ... with no tags` (dev)        | A `null` or empty answer can't be revalidated before its `maxAge`.           | Give it a tag from the arguments of `load`.                       |
+| `data load failed`                                  | `load` threw. An older answer is served if there is one.                     | Check the source and the `error`.                                 |
+| `data result rejected`                              | A result, its tags or its versions can't be stored.                          | Fix what `error` names.                                           |
+| `data entrypoint did not answer`, `... failed`      | `load` ran without the data cache.                                           | Nothing during a deploy. Look into it when it goes on.            |
+| `source budget exhausted`                           | A call to `source` was not made, to stay within its rate limit.              | Cache longer, or call the source less.                            |
+| `rate limiter unavailable`                          | The source is called without a limit.                                        | Check the `RateLimiter` binding.                                  |
+| `revalidator unavailable, treated as settling`      | Pages and data are cached briefly.                                           | Check `error` and the `Revalidator` binding.                      |
+| `revalidation failed`                               | A purge failed and is tried again after `retryInMs`.                         | Check the `error` when `failures` keeps rising.                   |
+| `revalidation waits for the purge budget`           | Changes take `delayMs` longer to show.                                       | Nothing, unless it goes on: then announce fewer tags.             |
+| `webhook refused: its secret is not set or empty`   | No webhook is accepted.                                                      | Set the secret.                                                   |
+| `webhook payload refused`                           | A signed webhook is not JSON, or `tags` threw.                               | Fix `tags`, or what the source sends.                             |
+| `webhook refused: verify threw`                     | Your `verify` threw, as some libraries do on a wrong signature. Logged once. | Check `error` if real webhooks are refused.                       |
+| `webhook secret ignored: it holds no base64 key`    | `standardWebhooks` skips that secret.                                        | Copy the secret from the sender again.                            |
+| `image not served`, `image refused`, `not an image` | The source did not give an image that can be served.                         | Check `url` (without its query) and `reason`, `status` or `type`. |
 
 The `reason` of `page not cached`, several separated by commas:
 
