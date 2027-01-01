@@ -1,6 +1,6 @@
 // At this path, as Content allows no other on a site of Obelism itself
-// Content tells what was published. `createWebhook` of Stet does not fit: Content
-// signs as Standard Webhooks does, which its SDK verifies.
+// Content tells what was published. `createWebhook` of Stet does not fit: it can't
+// call `hardPurge` for what is gone.
 import { createWebhookHandler } from '@obelism/content/webhooks'
 import { hardPurge, revalidateTags } from '@obelism/stet'
 import { env } from 'cloudflare:workers'

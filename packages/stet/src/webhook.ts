@@ -1,5 +1,5 @@
 import { enqueueRevalidation } from './revalidator.ts'
-import { verifySignature } from './signature.ts'
+import { hmacVerifier, type HmacOptions, type WebhookVerify } from './signature.ts'
 import { encodeTag, isValidTag } from './tags.ts'
 
 const MAX_BODY_BYTES = 1024 * 1024
@@ -26,7 +26,10 @@ function placeOf(error: unknown) {
 	if (!(error instanceof Error)) {
 		return `a thrown ${typeof error}`
 	}
-	return [error.name, ...(error.stack?.match(/^\s+at .*$/gm) ?? [])].join('\n')
+	return [
+		error.name,
+		...(error.stack?.replace(error.message, '').match(/^\s+at .*$/gm) ?? []),
+	].join('\n')
 }
 
 /** Only for a signed request, so a stranger can't fill the log. */
@@ -35,31 +38,45 @@ function refusePayload(error: string) {
 	return new Response('Invalid payload', { status: 400 })
 }
 
-export function createWebhook(options: {
-	secret: () => string
-	/** Only says what changed: the payload is never stored. */
-	tags: (payload: unknown, headers: Headers) => string[]
-	/** The request header that holds the signature. */
-	header: string
-}) {
+export function createWebhook(
+	options: {
+		/** Only says what changed: the payload is never stored. */
+		tags: (payload: unknown, headers: Headers) => string[]
+	} & (
+		| (HmacOptions & { verify?: never })
+		| ({ verify: WebhookVerify } & { [Key in keyof HmacOptions]?: never })
+	),
+) {
+	const verifyHmac = options.verify ? undefined : hmacVerifier(options)
 	let warned = false
+	const verifyOwn = async (verify: WebhookVerify, text: string, request: Request) => {
+		try {
+			// A result object or a string is no yes
+			return (await verify(text, request)) === true
+		} catch (error) {
+			// Once: a stranger can make it throw
+			if (!warned) {
+				warned = true
+				console.error({ message: 'webhook refused: verify threw', error: placeOf(error) })
+			}
+			return false
+		}
+	}
 	return async (request: Request) => {
 		const body = await readBody(request)
 		if (!body) {
 			return new Response('Payload too large', { status: 413 })
 		}
-		const secret = options.secret()
-		if (!secret && !warned) {
-			// Once: a stranger can't fill the log
-			warned = true
-			console.error({ message: 'webhook refused: its secret is not set or empty' })
-		}
-		if (!(await verifySignature(secret, body, request.headers.get(options.header)))) {
+		const text = new TextDecoder().decode(body)
+		const verified = options.verify
+			? await verifyOwn(options.verify, text, request)
+			: await verifyHmac!(body, request.headers)
+		if (!verified) {
 			return new Response('Invalid signature', { status: 401 })
 		}
 		let payload: unknown
 		try {
-			payload = JSON.parse(new TextDecoder().decode(body))
+			payload = JSON.parse(text)
 		} catch {
 			// The error itself quotes the payload
 			return refusePayload('not JSON')
