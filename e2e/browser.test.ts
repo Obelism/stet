@@ -99,3 +99,30 @@ test('a server action revalidates a tag', async () => {
 		(page) => page.price() === 31,
 	)
 })
+
+test('a save shows at once to the browser that made it', async () => {
+	const key = freshKey('save')
+	const path = `/products/${key}`
+	assert.equal((await get(path)).price(), 10)
+	await source('price', { handle: key, price: 31 })
+
+	browser('open', `${APP}/edit`)
+	await sleep(2000)
+	browser('fill', 'input[name=token]', process.env.ADMIN_TOKEN!)
+	browser('fill', 'input[name=handle]', key)
+	browser('click', 'button[type=submit]')
+	await waitFor('the new price', /Price: 31/)
+	// Without the cookie it may still be the old one
+	assert.ok([10, 31].includes((await get(path)).price()!))
+	assert.match(browser('cookies'), /__Host-stet-fresh/)
+
+	// The settle window of 40 s, and 15 s for what was cached in it
+	for (let i = 0; /__Host-stet-fresh/.test(browser('cookies')); i++) {
+		assert.ok(i < 35, 'the cookie was never cleared')
+		await sleep(2000)
+		browser('open', `${APP}${path}`)
+	}
+	await waitFor('the new price from the cache', /Price: 31/)
+	assert.equal((await get(path)).price(), 31)
+	assertNoErrors()
+})

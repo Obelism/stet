@@ -31,4 +31,23 @@ export const createCollector = (): Collector => ({
 
 export const collector = new AsyncLocalStorage<Collector>()
 
+/** A change the visitor saved, whose tags are lowercase. `null`: all data. */
+export type Fresh = { changedAt: number; tags: Set<string> | null }
+
+export type RequestState = {
+	method: string
+	/** The response is on its way, so no cookie can be added. */
+	answered?: boolean
+	/** Reads of these tags go to the source. */
+	fresh?: Fresh
+	/** `updateTags` was called. */
+	saved?: boolean
+	/** Raised by `updateTags`: what was read before it is read again. */
+	revision: number
+	/** A failed fresh read was logged. */
+	warned?: boolean
+}
+
+export const requestState = new AsyncLocalStorage<RequestState>()
+
 export const loadContext = new AsyncLocalStorage<{ priority: Priority }>()

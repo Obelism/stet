@@ -8,6 +8,8 @@ import type { getConfig as File_Slugs_getConfig } from './pages/[...slugs]';
 // prettier-ignore
 import type { getConfig as File_Dashboard_getConfig } from './pages/dashboard';
 // prettier-ignore
+import type { getConfig as File_Editor_getConfig } from './pages/editor';
+// prettier-ignore
 import type { getConfig as File_Legal_getConfig } from './pages/legal';
 // prettier-ignore
 import type { getConfig as File_ShelfRest_getConfig } from './pages/shelf/[...rest]';
@@ -24,6 +26,7 @@ import type { getConfig as File_Layout_getConfig } from './pages/_layout';
 type Page =
 | ({ path: '/[...slugs]' } & GetConfigResponse<typeof File_Slugs_getConfig>)
 | ({ path: '/dashboard' } & GetConfigResponse<typeof File_Dashboard_getConfig>)
+| ({ path: '/editor' } & GetConfigResponse<typeof File_Editor_getConfig>)
 | ({ path: '/legal' } & GetConfigResponse<typeof File_Legal_getConfig>)
 | ({ path: '/shelf/[...rest]' } & GetConfigResponse<typeof File_ShelfRest_getConfig>)
 | ({ path: '/shelf/[item]' } & GetConfigResponse<typeof File_ShelfItem_getConfig>)

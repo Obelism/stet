@@ -50,6 +50,8 @@ type PackageEnv = {
 			mark(tags: string[]): Promise<void>
 			changes(tags: string[]): Promise<(Changes & { settled?: boolean }) | undefined>
 			repurge(tags: string[]): Promise<void>
+			purged(tags: string[] | null, changedAt: number): Promise<boolean>
+			signingKey(): Promise<Uint8Array<ArrayBuffer>>
 			accept(proposal: Proposal): Promise<{ refused?: Answer; changed: boolean; missing?: boolean }>
 			held(resetAt: number): Promise<Answer | undefined>
 			stats(): Promise<{ calls: number; pending: number }>

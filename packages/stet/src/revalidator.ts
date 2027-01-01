@@ -13,6 +13,7 @@ import {
 	pendingRows,
 	purging,
 	type Store,
+	SHORT_MAX_AGE,
 } from './revalidation.ts'
 import {
 	CALLS_PER_FLUSH,
@@ -97,6 +98,25 @@ export class Revalidator extends DurableObject {
 		return recent || removedAt || purge?.pending
 			? { resetAt: 0, ...recent, ...purge, removedAt, settled: !recent }
 			: undefined
+	}
+
+	/** Whether a change made then has been purged and has settled. `null`: of any tag. */
+	purged(tags: string[] | null, changedAt: number) {
+		const now = Date.now()
+		const { pending, purgedBy } = purging(this.store, tags, now, settleMs)
+		// An old answer from the end of the window is still cached for its short lifetime
+		const settledBy = changedAt + (consistent ? 0 : settleMs + SHORT_MAX_AGE * 1000)
+		return !pending && now > Math.max(purgedBy, settledBy) + CLOCK_SKEW_MS
+	}
+
+	/** For the cookie of `updateTags`. */
+	signingKey() {
+		let key = this.store.get<Uint8Array<ArrayBuffer>>('cookie-key')
+		if (!key) {
+			key = crypto.getRandomValues(new Uint8Array(32))
+			this.store.put('cookie-key', key)
+		}
+		return key
 	}
 
 	async repurge(tags: string[]) {
@@ -190,6 +210,18 @@ const revalidator = () => env.REVALIDATOR.getByName('revalidator')
 export const enqueueRevalidation = (tags: string[]) => revalidator().enqueue(tags)
 
 export const revalidationStats = () => revalidator().stats()
+
+export const signingKey = () => revalidator().signingKey()
+
+/** When that can't be told, it is not. */
+export async function isPurged(tags: string[] | null, changedAt: number) {
+	try {
+		return await revalidator().purged(tags, changedAt)
+	} catch (error) {
+		console.error({ message: 'revalidator unavailable, reads stay fresh', error: String(error) })
+		return false
+	}
+}
 
 type Window = Changes & { unavailable?: boolean }
 

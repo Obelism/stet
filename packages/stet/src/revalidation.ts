@@ -51,6 +51,8 @@ const overKey = (tag: string) => `over:${tag.toLowerCase()}`
 const EVERYTHING_OVER_KEY = 'everything-over'
 const REMOVED_BEFORE_KEY = 'removed-before'
 
+/** Seconds an answer is cached for while it may still be an old one. */
+export const SHORT_MAX_AGE = 15
 /** Seconds a fallback copy of data lives. */
 export const FALLBACK_TTL = 30 * 86_400
 // A day more, for a copy that was written late
@@ -133,17 +135,22 @@ function latest(store: Store, keys: string[], now: number, windowMs: number) {
 }
 
 /**
- * `pending` while a change to any of the tags waits for its purge, however long.
- * Until `purgedBy` the last purge may not have reached everything.
+ * `pending` while a change to any of the tags (`null`: any tag) waits for its
+ * purge, however long. Until `purgedBy` the last purge may not have reached everything.
  */
-export function purging(store: Store, tags: string[], now: number, windowMs: number) {
-	const wanted = new Set(tags.map((tag) => tag.toLowerCase()))
+export function purging(store: Store, tags: string[] | null, now: number, windowMs: number) {
+	const wanted = tags && new Set(tags.map((tag) => tag.toLowerCase()))
 	const rows = pendingRows(store).filter((row) => !row.again)
-	const flushedAt = latest(store, [EVERYTHING_FLUSHED_KEY, ...tags.map(flushedKey)], now, windowMs)
-	const overAt = latest(store, [EVERYTHING_OVER_KEY, ...tags.map(overKey)], now, windowMs)
+	const keys = (prefix: string, keyOf: (tag: string) => string) =>
+		tags ? tags.map(keyOf) : Array.from(store.list<number>({ prefix }), ([key]) => key)
+	const flushed = [EVERYTHING_FLUSHED_KEY, ...keys('flushed:', flushedKey)]
+	const flushedAt = latest(store, flushed, now, windowMs)
+	const over = [EVERYTHING_OVER_KEY, ...keys('over:', overKey)]
+	const overAt = latest(store, over, now, windowMs)
 	return {
 		pending:
-			rows.length > EVERYTHING_ABOVE || rows.some((row) => wanted.has(row.tag.toLowerCase())),
+			rows.length > EVERYTHING_ABOVE ||
+			rows.some((row) => !wanted || wanted.has(row.tag.toLowerCase())),
 		// The calls can take longer than the delay between them
 		purgedBy: Math.max(flushedAt === undefined ? 0 : flushedAt + FLUSH_DELAY_MS, overAt ?? 0),
 	}

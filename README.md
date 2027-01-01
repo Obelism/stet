@@ -284,6 +284,52 @@ Cloudflare answered and `retryInMs`. A refused `hardPurge` throws instead. When
 changes have to wait for the budget, `revalidation waits for the purge budget`
 is logged once per wait, with `tags` and `delayMs`.
 
+### `updateTags`: a change the visitor saves
+
+| Use              | When                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `revalidateTags` | A webhook, queue or cron: nobody is waiting to see it                               |
+| `updateTags`     | A visitor saved it and looks next: a server action or a form or API route of theirs |
+
+It queues the same purge, and from then on that visitor sees their own change,
+while everyone else gets it as with `revalidateTags`. It only works while a
+`POST`, `PUT`, `PATCH` or `DELETE` is handled, before the response is returned,
+and throws elsewhere. In `waku dev` and the build it sets no cookie: every read
+is direct there already.
+
+- In the saving request, and in later ones with the cookie, data whose tags match
+  is read from the source and not stored. When that fails, the cached answer is
+  used, and `fresh data not read` is logged.
+- A page with a policy is rendered live for them, from the same rebuilt request
+  as the cached one, and is `private, no-store`.
+- This ends once no purge of the tags is waiting and the settle window since the
+  save has passed, plus the 15 seconds an old answer can still be cached (with `settle: false`, once the purge is over). The cookie is
+  then cleared. It ends after 10 minutes in any case, and says so in the log when
+  the purge is still waiting.
+- It does not refresh what is on screen. In a server action, also call
+  `requestRefresh()`, or redirect to the page that shows the change.
+
+The cost is a live render and source reads for each request of that visitor, for
+at least 45 seconds by default, and a call to the
+`Revalidator` for each. Other requests cost nothing extra.
+
+The cookie (`__Host-stet-fresh`) is functional only: `HttpOnly`, signed, and gone
+within 15 minutes. It holds the time of the save and the tag names, which that
+visitor can read, so don't put anything secret in a tag. Tags that don't fit mark
+all data.
+
+What it does not cover:
+
+- Other devices and browsers, and other visitors.
+- Static pages: they are files from the build.
+- A source that still answers with the old value when read directly.
+- A page the browser or Waku's router already has, such as after the back button,
+  or one prefetched before a save through an API route.
+- A purge that takes more than 10 minutes.
+- A source that is down: the cached answer is used.
+- A Worker deployed before its `Revalidator`, which can't sign the cookie yet:
+  the purge is queued as always.
+
 ## Setup
 
 Node 26. The package itself also builds apps with Node 22.19 and 24.
