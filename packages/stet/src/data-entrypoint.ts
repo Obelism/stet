@@ -12,7 +12,7 @@ import {
 } from './env.ts'
 import { PurgeableEntrypoint } from './purge.ts'
 import type { Answer } from './hold.ts'
-import { FALLBACK_TTL } from './revalidation.ts'
+import { FALLBACK_TTL, SHORT_MAX_AGE } from './revalidation.ts'
 import {
 	consistentSource,
 	heldAnswer,
@@ -26,7 +26,6 @@ import { deserialize, matchesEtag, serialize, sha256 } from './serialize.ts'
 import { fittingTags } from './tags.ts'
 
 // Of a result that is likely wrong: a fallback, or a suspect one
-const SHORT_MAX_AGE = 15
 const UNKNOWN_MAX_AGE = 10
 const REWRITE_AFTER_MS = 86_400_000
 const KV_MIN_TTL = 60

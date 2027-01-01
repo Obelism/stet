@@ -10,6 +10,8 @@ import type { getConfig as File_BrokenId_getConfig } from './pages/broken/[id]';
 // prettier-ignore
 import type { getConfig as File_CollectionsId_getConfig } from './pages/collections/[id]';
 // prettier-ignore
+import type { getConfig as File_Edit_getConfig } from './pages/edit';
+// prettier-ignore
 import type { getConfig as File_FlakyId_getConfig } from './pages/flaky/[id]';
 // prettier-ignore
 import type { getConfig as File_Index_getConfig } from './pages/index';
@@ -29,6 +31,7 @@ type Page =
 | ({ path: '/account' } & GetConfigResponse<typeof File_Account_getConfig>)
 | ({ path: '/broken/[id]' } & GetConfigResponse<typeof File_BrokenId_getConfig>)
 | ({ path: '/collections/[id]' } & GetConfigResponse<typeof File_CollectionsId_getConfig>)
+| ({ path: '/edit' } & GetConfigResponse<typeof File_Edit_getConfig>)
 | ({ path: '/flaky/[id]' } & GetConfigResponse<typeof File_FlakyId_getConfig>)
 | ({ path: '/' } & GetConfigResponse<typeof File_Index_getConfig>)
 | ({ path: '/pinned/[id]' } & GetConfigResponse<typeof File_PinnedId_getConfig>)

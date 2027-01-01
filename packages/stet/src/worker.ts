@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { declared, files, srcDir, isStatic } from 'virtual:stet/pages'
 import { bypassMatcher } from './bypass.ts'
-import { collector, createCollector } from './context.ts'
+import { collector, createCollector, requestState } from './context.ts'
 import type { StetOptions } from './define-stet.ts'
 import { markStarted, setStatic } from './define-data.ts'
 import {
@@ -43,6 +43,7 @@ import {
 	toPageRequest,
 } from './routes.ts'
 import { matchesEtag, sha256 } from './serialize.ts'
+import { withFreshness } from './update-tags.ts'
 
 export { Data } from './data-entrypoint.ts'
 export type { GatewayResult, StetOptions } from './define-stet.ts'
@@ -273,6 +274,20 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		}
 	}
 
+	/** What the cached page would show, apart from the data. Nothing of it is stored. */
+	async function renderFresh({ request }: Page) {
+		const response = await waku.fetch(request, env)
+		const live = new Response(response.body, response)
+		for (const name of ['ETag', 'Cache-Tag', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control']) {
+			live.headers.delete(name)
+		}
+		live.headers.set('Cache-Control', 'private, no-store')
+		if (isPayloadRequest(request) && !live.headers.has('Content-Type')) {
+			live.headers.set('Content-Type', 'text/x-component')
+		}
+		return live
+	}
+
 	/** With `run_worker_first`, what is served as a file arrives here too. */
 	async function staticFile(request: Request) {
 		if (
@@ -335,6 +350,9 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 		}
 		if (shouldBypass?.(request)) {
 			return (await liveFile(request)) ?? waku.fetch(request, env)
+		}
+		if (page && requestState.getStore()?.fresh) {
+			return renderFresh(page)
 		}
 		const response = page ? await cached(page, request) : await staticFile(request)
 		return response ?? waku.fetch(request, env)
@@ -414,16 +432,18 @@ export function createWorker(options: StetOptions & { waku: Waku }) {
 			if (options.images && isImageRequest(request)) {
 				return serveImage(request, options.images)
 			}
-			// The build asks for its static files through here
-			const hook = env.WAKU_INTERNAL_BUILD_TOKEN ? undefined : options.onRequest
-			const result = await hook?.(request, ctx)
-			if (result instanceof Response) {
-				return withResponseHeaders(result)
-			}
-			const response = await route(request)
-			return result?.responseHeaders
-				? withResponseHeaders(response, result.responseHeaders)
-				: response
+			return withFreshness(request, async () => {
+				// The build asks for its static files through here
+				const hook = env.WAKU_INTERNAL_BUILD_TOKEN ? undefined : options.onRequest
+				const result = await hook?.(request, ctx)
+				if (result instanceof Response) {
+					return withResponseHeaders(result)
+				}
+				const response = await route(request)
+				return result?.responseHeaders
+					? withResponseHeaders(response, result.responseHeaders)
+					: response
+			})
 		},
 	}
 

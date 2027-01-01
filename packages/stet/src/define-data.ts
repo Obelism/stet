@@ -1,5 +1,5 @@
 import { cache } from 'react'
-import { collector, loadContext } from './context.ts'
+import { collector, loadContext, requestState } from './context.ts'
 import {
 	DATA_REMOVED_HEADER,
 	DATA_STATE_HEADER,
@@ -212,6 +212,27 @@ async function readData(definition: DataDefinition, args: string) {
 	}
 }
 
+/** The source's answer for what the visitor saved. It is not stored. */
+async function readSaved(definition: DataDefinition, args: string, tags: string[]) {
+	const state = requestState.getStore()
+	const fresh = state?.fresh
+	if (!fresh || (fresh.tags && !tags.some((tag) => fresh.tags!.has(tag.toLowerCase())))) {
+		return
+	}
+	try {
+		return await loadDirect(definition, args)
+	} catch (error) {
+		if (!state.warned) {
+			state.warned = true
+			console.warn({
+				message: 'fresh data not read, cached answer used',
+				data: definition.name,
+				error: String(error),
+			})
+		}
+	}
+}
+
 async function fetchData(definition: DataDefinition, args: string) {
 	const current = collector.getStore()
 	try {
@@ -229,7 +250,8 @@ async function fetchData(definition: DataDefinition, args: string) {
 				current.tags.add(tag)
 			}
 		}
-		return result
+		const saved = await readSaved(definition, args, tags)
+		return saved ? saved.result : result
 	} catch (error) {
 		if (current) {
 			current.degraded = true
@@ -286,7 +308,9 @@ export function defineData<Args, Result>(
 				`Data "${definition.name}" of ${file} is read while a request is handled, but stet({ static: true }) has no cache for it. Remove static: true in waku.config.ts. The Wrangler config then also needs:\n\n${exportsLines()}`,
 			)
 		}
-		const key = `${definition.name}\n${serialized}`
+		// A read from before `updateTags` must not answer one after it
+		const revision = requestState.getStore()?.revision ?? 0
+		const key = `${revision}\n${definition.name}\n${serialized}`
 		const memo = requestMemo()
 		let result = memo.get(key)
 		if (!result) {

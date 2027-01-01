@@ -526,3 +526,152 @@ describe("11. Waku's route precedence: a policy covers only what its page render
 		)
 	})
 })
+
+describe('12. Waku awaits a server function before it answers: `updateTags` sets its cookie', () => {
+	const app = running()
+	const text = 'text 2 of /about'
+	let actionFile: string
+	let cookie: string
+	let etag: string
+
+	/** The `Cookie` a browser would send after this answer. */
+	const cookieOf = (response: { headers: { get(name: string): string | null } }) =>
+		/__Host-stet-fresh-\w+=[^;]+/.exec(response.headers.get('set-cookie') ?? '')?.[0] ?? ''
+
+	const call = (name: string, body: string, location?: string) =>
+		app.send(`/RSC/F/${actionFile}/${name}.txt`, {
+			method: 'POST',
+			headers: {
+				accept: '*/*',
+				'content-type': 'text/plain;charset=UTF-8',
+				...(location && { 'X-Waku-Action-Location': location }),
+			},
+			body,
+		})
+
+	/** A multipart body, as a form and `encodeReply` send one. */
+	const post = (path: string, fields: [string, string][]) =>
+		app.send(path, {
+			method: 'POST',
+			redirect: 'manual',
+			headers: { accept: '*/*', 'content-type': 'multipart/form-data; boundary=stet' },
+			body: `${fields
+				.map(
+					([name, value]) =>
+						`--stet\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+				)
+				.join('')}--stet--\r\n`,
+		})
+
+	const assertPrivate = (response: Awaited<ReturnType<App['send']>>, label: string) => {
+		assert.equal(response.headers.get('cache-control'), 'private, no-store', label)
+		for (const name of ['etag', 'cache-tag', 'cloudflare-cdn-cache-control', 'cf-cache-status']) {
+			assert.equal(response.headers.get(name), null, `${label}: ${name}`)
+		}
+	}
+
+	before(async () => {
+		const editor = await app.send('/editor')
+		actionFile = /\$ACTION_ID_(\w+)#saveAndShow/.exec(editor.body)![1]!
+		app.cms.gone.add('/contact')
+		await app.send('/about')
+		etag = (await app.send(rsc('/about'))).headers.get('etag')!
+		assert.equal((await app.send('/contact')).status, 404)
+		app.cms.versions.set('/about', 2)
+		app.cms.gone.delete('/contact')
+	})
+
+	it('a server action that refreshes answers with the new data and the cookie', async () => {
+		const saved = await call('save', '["/about"]', '/about')
+		assert.equal(saved.status, 200)
+		assert.ok(saved.body.includes(text), saved.body)
+		assert.match(
+			saved.headers.get('set-cookie')!,
+			/^__Host-stet-fresh-\w+=[\w.-]+; Max-Age=900; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+		)
+		assert.match(saved.headers.get('cache-control')!, /^private/)
+		cookie = cookieOf(saved)
+	})
+
+	it('renders the page live for that visitor, while others get the cached one', async () => {
+		for (const path of ['/about', rsc('/about')]) {
+			const own = await app.send(path, { headers: { cookie, 'if-none-match': etag } })
+			assert.equal(own.status, 200, path)
+			assert.ok(own.body.includes(text), path)
+			assertPrivate(own, path)
+			assert.equal(own.headers.get('set-cookie'), null, path)
+
+			const other = await app.send(path)
+			assert.ok(other.body.includes('text 1 of /about'), path)
+			assert.equal(other.headers.get('cf-cache-status'), 'HIT', path)
+		}
+		const unchanged = await app.send(rsc('/about'), { headers: { 'if-none-match': etag } })
+		assert.equal(unchanged.status, 304)
+		assertPrivate(await app.send('/about', { method: 'HEAD', headers: { cookie } }), 'HEAD')
+		assert.ok((await app.state()).ever.every((entry) => !entry.body.includes(text)))
+	})
+
+	it('a form without JavaScript redirects, and its target shows the new data', async () => {
+		const saved = await post('/editor', [
+			[`$ACTION_ID_${actionFile}#saveAndShow`, ''],
+			['path', '/contact'],
+		])
+		assert.equal(saved.status, 303, saved.body)
+		assert.equal(saved.headers.get('location'), '/about')
+		const own = cookieOf(saved)
+		// A page that was cached as missing
+		const created = await app.send('/contact', { headers: { cookie: own } })
+		assert.equal(created.status, 200)
+		assert.ok(created.body.includes(app.cms.text('/contact')))
+		assertPrivate(created, 'created')
+		const others = await app.send('/contact')
+		assert.equal(others.status, 404)
+		assert.equal(others.headers.get('cf-cache-status'), 'HIT')
+	})
+
+	it('a server action that redirects sets the cookie on its payload', async () => {
+		const saved = await post(`/RSC/F/${actionFile}/saveAndShow.txt`, [
+			['_1_path', '/about'],
+			['0', '["$K1"]'],
+		])
+		assert.equal(saved.status, 200, saved.body)
+		assert.ok(saved.body.includes('\\"location\\":\\"/about\\"'), saved.body)
+		const own = cookieOf(saved)
+		const target = await app.send(rsc('/about'), { headers: { cookie: own } })
+		assert.ok(target.body.includes(text))
+		assertPrivate(target, 'target')
+	})
+
+	it('an API route adds its tags to those of the cookie', async () => {
+		const saved = await app.send('/api/save', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', cookie },
+			body: JSON.stringify({ paths: ['/'] }),
+		})
+		assert.equal(saved.status, 204, saved.body)
+		cookie = cookieOf(saved)
+		app.cms.versions.set('/', 2)
+		for (const [path, expected] of [
+			['/', 'text 2 of /'],
+			['/about', text],
+		]) {
+			const refetched = await app.send(rsc(path!), { headers: { cookie } })
+			assert.ok(refetched.body.includes(expected!), path)
+		}
+	})
+
+	it('clears the cookie once purged and settled, and answers from the cache again', async () => {
+		let own = await app.send('/about', { headers: { cookie } })
+		for (let i = 0; i < 90 && !own.headers.get('set-cookie'); i++) {
+			await sleep(1000)
+			own = await app.send('/about', { headers: { cookie } })
+		}
+		assert.match(own.headers.get('set-cookie')!, /^__Host-stet-fresh-\w+=; Max-Age=0;/)
+		assert.ok(own.headers.get('cf-cache-status'))
+		assert.ok(own.body.includes(text))
+		await app.idle()
+		const after = await app.send(rsc('/about'), { headers: { 'if-none-match': etag } })
+		assert.equal(after.status, 200)
+		assert.ok(after.body.includes(text))
+	})
+})
