@@ -5,12 +5,13 @@ export type ImageFormat = 'avif' | 'webp' | 'other'
 
 type LoaderResult = string | { url: string; init?: RequestInit }
 
+/** One of `images.sources`: a host, and how to ask it for a size. */
 export type ImageSource = {
 	/** Exact host name, always over https. */
 	host: string
-	/** Only paths that start with this. */
+	/** Only paths that start with this. @default '/' */
 	pathPrefix?: string
-	/** Search params of a source URL that are kept. All others are dropped. */
+	/** Search params of a source URL that are kept. All others are dropped. @default [] */
 	params?: string[]
 	/**
 	 * A search param that names a version of the file. It is kept, and a URL with it
@@ -35,23 +36,26 @@ export type ImageSource = {
 	}) => LoaderResult
 }
 
+/** `images` of `defineStet`. */
 export type ImageOptions = {
+	/** Where images may come from. Any other URL is refused. */
 	sources: ImageSource[]
-	/** The qualities that can be asked for. `[75]` by default. */
+	/** The qualities that can be asked for. @default [75] */
 	qualities?: number[]
 	/**
 	 * Part of the cache key. Change it when a `load` or a source's answer changes:
-	 * entries live up to a year, and across deployments.
+	 * entries live up to a year, and across deployments. None by default.
 	 */
 	revision?: string
 	/**
 	 * Whether an image that is not cached may be made. `false` answers `429`. The
-	 * request has the client's `CF-Connecting-IP` and no other headers.
+	 * request has the client's `CF-Connecting-IP` and no other headers. No limit by
+	 * default.
 	 */
 	limit?: (request: Request) => boolean | Promise<boolean>
-	/** Bytes a source may answer with. 4 MB by default. */
+	/** Bytes a source may answer with. @default 4000000, 4 MB */
 	maxBytes?: number
-	/** Milliseconds a source may take, body included. 8000 by default. */
+	/** Milliseconds a source may take, body included. @default 8000 */
 	timeout?: number
 }
 

@@ -167,10 +167,11 @@ export const getConfig = async () => ({ render: 'static' }) as const
 A **cached** page is a dynamic page that exports a `pageCache`: here it is fresh for 5 minutes, then served stale for 10 while it renders again.
 
 ```tsx title="src/pages/products/[handle].tsx"
+import type { PageCache } from '@obelism/stet'
 import type { PageProps } from 'waku/router'
 import { getProduct } from '../../data/index'
 
-export const pageCache = { maxAge: 300, swr: 600 }
+export const pageCache = { maxAge: 300, swr: 600 } satisfies PageCache
 
 export default async function ProductPage({ params: { handle } }: PageProps<'/products/[handle]'>) {
 	const product = await getProduct({ handle })

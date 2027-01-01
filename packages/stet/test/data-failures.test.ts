@@ -130,7 +130,7 @@ describe('Data entrypoint', () => {
 
 	const get = async (name: string) => {
 		const data = new Data(undefined as never, undefined as never)
-		Object.assign(data, { ctx: { props: { name, version: 1, args: serializeArgs('x') } } })
+		Object.assign(data, { ctx: { props: { name, version: 1, args: serializeArgs('x', 'test') } } })
 		const response = await data.fetch(new Request('https://data.internal/' + name))
 		await new Promise((resolve) => setTimeout(resolve))
 		return response
@@ -156,6 +156,21 @@ describe('Data entrypoint', () => {
 		expect((await get('maybe')).status).toBe(200)
 		expect(kv.size).toBe(0)
 	})
+	it('says where a result it rejects can not be stored', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+		product = { price: { format: () => 'secret' } }
+		const response = await get('maybe')
+		const said = 'Data "maybe": its result holds a function at .price.format.'
+		expect(response.status).toBe(500)
+		expect(await response.text()).toContain(said)
+		expect(logged).toHaveBeenCalledWith({
+			message: 'data result rejected',
+			data: 'maybe',
+			error: expect.stringContaining(said),
+		})
+		logged.mockRestore()
+	})
+
 	it('drops the copy of something that is gone', async () => {
 		product = { id: 'x' }
 		await get('maybe')
@@ -218,7 +233,9 @@ describe('Data entrypoint while settling', () => {
 
 	const load = async (headers: Record<string, string> = {}) => {
 		const data = new Data(undefined as never, undefined as never)
-		Object.assign(data, { ctx: { props: { name: 'list', version: 1, args: serializeArgs({}) } } })
+		Object.assign(data, {
+			ctx: { props: { name: 'list', version: 1, args: serializeArgs({}, 'test') } },
+		})
 		const response = await data.fetch(new Request('https://data.internal/list', { headers }))
 		// `waitUntil` is a no-op here
 		await new Promise((resolve) => setTimeout(resolve))
@@ -357,7 +374,9 @@ describe('Data entrypoint holding what it served', () => {
 	const item = (id: string, price: number): Item => ({ id, price, updatedAt: price })
 	const load = async (headers: Record<string, string> = {}) => {
 		const data = new Data(undefined as never, undefined as never)
-		Object.assign(data, { ctx: { props: { name: 'priced', version: 1, args: serializeArgs({}) } } })
+		Object.assign(data, {
+			ctx: { props: { name: 'priced', version: 1, args: serializeArgs({}, 'test') } },
+		})
 		const response = await data.fetch(new Request('https://data.internal/priced', { headers }))
 		await new Promise((resolve) => setTimeout(resolve))
 		return response

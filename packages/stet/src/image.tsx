@@ -2,24 +2,31 @@ import type { ComponentProps, CSSProperties } from 'react'
 import { preload } from 'react-dom'
 import { IMAGE_PATH, IMAGE_WIDTHS } from './image-shared.ts'
 
+/** The URL of `src` at a width in pixels, for a service other than `/_image`. */
 export type ImageLoader = (params: { src: string; width: number; quality?: number }) => string
 
+/** What `<img>` takes, and how the image is sized and loaded. */
 export interface ImageProps extends Omit<
 	ComponentProps<'img'>,
 	'alt' | 'height' | 'src' | 'srcSet' | 'width'
 > {
+	/** An `https://` URL is resized by `/_image`. Others, and SVG, are used as they are. */
 	src: string
+	/** `''` for an image that only decorates. */
 	alt: string
+	/** Pixels it is shown at. Needed, with `height`, unless `fill`. */
 	width?: number
+	/** Pixels. Only keeps the room for the image: it is not cropped to it. */
 	height?: number
-	/** Covers its positioned parent. */
+	/** Covers its positioned parent. @default false */
 	fill?: boolean
-	/** The one image that is the LCP: loaded eagerly, first, and preloaded. */
+	/** The one image that is the LCP: loaded eagerly, first, and preloaded. @default false */
 	priority?: boolean
 	/** Has to be one of the route's `qualities`. The source's own default without. */
 	quality?: number
+	/** Makes the URLs in place of `/_image`, for any `src`. */
 	loader?: ImageLoader
-	/** Uses `src` as it is. */
+	/** Uses `src` as it is. @default false */
 	unoptimized?: boolean
 }
 
@@ -119,6 +126,7 @@ export function getImageProps({
 	return { props }
 }
 
+/** An `<img>` with a `srcset` of the sizes `/_image` serves. */
 export default function Image(image: ImageProps) {
 	const { props } = getImageProps(image)
 	if (image.priority) {

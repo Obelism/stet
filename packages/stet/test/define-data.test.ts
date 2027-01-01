@@ -28,7 +28,49 @@ describe('defineData', () => {
 	})
 	it('refuses a result that would not survive the cache', async () => {
 		const read = defineData({ ...base, name: 'fn', load: async () => ({ go: () => 1 }) })
-		await expect(read(undefined)).rejects.toThrow(/function/i)
+		await expect(read(undefined)).rejects.toThrow('Data "fn": its result holds a function at .go')
+	})
+})
+
+describe('a tag with a missing value in waku dev', () => {
+	const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+	beforeEach(() => warned.mockClear())
+	afterEach(() => {
+		runtime.dev = true
+	})
+
+	const read = (name: string, tag: string) =>
+		defineData<number, number>({ name, maxAge: 300, tags: () => [tag], load: async () => 1 })
+
+	it.each(['undefined', 'product:undefined', 'product-null', 'shop/NaN', 'page:[object Object]'])(
+		'warns once about %s, naming the data and the tag',
+		async (tag) => {
+			const load = read(`broken ${tag}`, tag)
+			await load(1)
+			await load(2)
+			expect(warned).toHaveBeenCalledTimes(1)
+			expect(warned.mock.calls[0]![0]).toContain(
+				`Data "broken ${tag}" has the tag "${tag.replace(' ', '%20')}"`,
+			)
+		},
+	)
+
+	it.each([
+		'undefined-behaviour-guide',
+		'null:product',
+		'product:nullable',
+		'product:annull',
+		'blog/NaNo',
+		'product:Null',
+	])('says nothing about %s', async (tag) => {
+		await read(`fine ${tag}`, tag)(1)
+		expect(warned).not.toHaveBeenCalled()
+	})
+
+	it('says nothing in the build', async () => {
+		runtime.dev = false
+		await read('broken-in-build', 'product:undefined')(1)
+		expect(warned).not.toHaveBeenCalled()
 	})
 })
 

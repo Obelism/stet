@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { DevalueError } from 'devalue'
 import { reportBudget, takeFromBudget, type BudgetState } from '../src/budget.ts'
 import { createSourceFetch, SourceBudgetError } from '../src/rate-limiter.ts'
 import { deserialize, serialize, serializeArgs } from '../src/serialize.ts'
@@ -7,16 +8,17 @@ import { env } from './cloudflare-workers.ts'
 
 describe('serialization', () => {
 	it('gives equal arguments equal strings', () => {
-		expect(serializeArgs({ a: 1, b: { c: 2, d: 3 }, e: undefined })).toBe(
-			serializeArgs({ b: { d: 3, c: 2 }, a: 1 }),
+		expect(serializeArgs({ a: 1, b: { c: 2, d: 3 }, e: undefined }, 'test')).toBe(
+			serializeArgs({ b: { d: 3, c: 2 }, a: 1 }, 'test'),
 		)
-		expect(serializeArgs(new Set([2, 1]))).toBe(serializeArgs(new Set([1, 2])))
+		expect(serializeArgs(new Set([2, 1]), 'test')).toBe(serializeArgs(new Set([1, 2]), 'test'))
 		expect(
 			serializeArgs(
 				new Map([
 					['b', 1],
 					['a', 2],
 				]),
+				'test',
 			),
 		).toBe(
 			serializeArgs(
@@ -24,19 +26,54 @@ describe('serialization', () => {
 					['a', 2],
 					['b', 1],
 				]),
+				'test',
 			),
 		)
-		expect(serializeArgs({ a: 1 })).not.toBe(serializeArgs({ a: '1' }))
+		expect(serializeArgs({ a: 1 }, 'test')).not.toBe(serializeArgs({ a: '1' }, 'test'))
 	})
 	it('keeps dates, maps and sets', () => {
 		const value = { at: new Date(0), map: new Map([['a', 1]]), set: new Set([1]) }
-		expect(deserialize(serialize(value))).toEqual(value)
+		expect(deserialize(serialize(value, 'kept'))).toEqual(value)
 	})
-	it('refuses functions and class instances', () => {
-		class Money {}
-		expect(() => serialize({ go: () => 1 })).toThrow(/function/i)
-		expect(() => serialize(new Money())).toThrow(/POJO/)
-		expect(() => serializeArgs({ price: new Money() })).toThrow('instance of Money')
+	class Money {}
+
+	it.each<[string, unknown, string]>([
+		['a function', { price: { format: () => 1 } }, 'holds a function at .price.format'],
+		['a class', { list: [new Money()] }, 'holds an instance of Money at .list[0]'],
+		['a promise', { price: Promise.resolve(1) }, 'holds a promise at .price'],
+		['a symbol', { 'a b': Symbol('hidden') }, 'holds a symbol at […]'],
+		['symbol keys', { a: { [Symbol()]: 1 } }, 'holds an object with symbol keys at .a'],
+		['a function alone', () => 1, 'is a function'],
+	])('refuses %s in a result, saying where', (_, value, said) => {
+		expect(() => serialize(value, 'price')).toThrow(
+			`Data "price": its result ${said}. Only plain objects, arrays, primitives, Date, Map, Set, RegExp and URL can be stored`,
+		)
+	})
+	it('keeps the error of devalue, without the value it would log', () => {
+		let thrown: DevalueError | undefined
+		try {
+			serialize({ secret: new Money() }, 'price')
+		} catch (error) {
+			thrown = error as DevalueError
+		}
+		expect(thrown).toBeInstanceOf(DevalueError)
+		expect(thrown!.path).toBe('')
+		expect([thrown!.value, thrown!.root]).toEqual([undefined, undefined])
+	})
+	it.each<[string, unknown, string]>([
+		['a function', { filter: { go: () => 1 } }, 'holds a function at .filter.go'],
+		['a class', [1, { price: new Money() }], 'holds an instance of Money at [1].price'],
+		['a map value', new Map([['k', new Money()]]), 'holds an instance of Money at .get(…)'],
+		['a class alone', new Money(), 'is an instance of Money'],
+	])('refuses %s in arguments, saying where', (_, value, said) => {
+		expect(() => serializeArgs(value, 'price')).toThrow(
+			`Data "price": its argument ${said}. Only plain objects, arrays, primitives, Date, Map and Set can be stored`,
+		)
+	})
+	it('refuses circular arguments, saying where', () => {
+		const args: Record<string, unknown> = {}
+		args.self = args
+		expect(() => serializeArgs({ args }, 'loop')).toThrow('a circular reference at .args.self')
 	})
 })
 

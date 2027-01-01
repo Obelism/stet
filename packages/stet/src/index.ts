@@ -1,4 +1,7 @@
 export type { Budget, Priority } from './budget.ts'
+export type { ImageOptions, ImageSource } from './image-route.ts'
+export type { SourceFetchOptions } from './rate-limiter.ts'
+export type { PageCache } from './routes.ts'
 export { defineData, DataUnavailableError, type DataOptions } from './define-data.ts'
 export { defineStet, type GatewayResult, type StetOptions } from './define-stet.ts'
 export { hardPurge } from './purge.ts'

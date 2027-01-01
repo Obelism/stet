@@ -1,12 +1,13 @@
 import type { CreatePagesConfig } from 'waku/router'
 import { checkSeconds } from './check-number.ts'
 
+/** How long a dynamic page is cached, and what its cache is keyed on. */
 export type PagePolicy = {
 	/** Seconds the edge serves the page as fresh. */
 	maxAge: number
 	/** Seconds after that in which it is served stale while re-rendering. */
 	swr: number
-	/** Seconds it is served when re-rendering fails. Defaults to a day. */
+	/** Seconds it is served when re-rendering fails. @default 86400, a day */
 	staleIfError?: number
 	/** Search params the page reads. All others are dropped before rendering. */
 	searchParams?: string[]
@@ -23,6 +24,12 @@ export type PagePolicy = {
 	match?: (path: string) => boolean
 }
 
+/** The keys a `pageCache` export can hold: it is read without running the page. */
+export const PAGE_CACHE_KEYS = ['maxAge', 'swr', 'staleIfError', 'searchParams'] as const
+
+/** For `export const pageCache = { … } satisfies PageCache` in a dynamic page. */
+export type PageCache = Pick<PagePolicy, (typeof PAGE_CACHE_KEYS)[number]>
+
 /** The dynamic pages of Waku's generated types. Any path before those exist. */
 type DynamicPath = CreatePagesConfig extends { pages: infer Page }
 	? Exclude<Page, { render: 'static' }> extends infer Dynamic
@@ -32,7 +39,7 @@ type DynamicPath = CreatePagesConfig extends { pages: infer Page }
 		: never
 	: `/${string}`
 
-/** The `pages` of `createWorker`. */
+/** Cache policies by path: `pages` of `defineStet` and `createWorker`. */
 export type PagePolicies = Partial<Record<DynamicPath, PagePolicy>>
 
 type Segment =

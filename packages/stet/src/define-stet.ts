@@ -33,17 +33,20 @@ export type StetOptions = {
 	 * then `refillPerMinute`. Cloudflare allows 5 a minute with a burst of 25 for
 	 * the whole account, so when more apps or other Workers purge, divide it: all
 	 * capacities together at most 25, all refills at most 5. Two apps with the
-	 * default (12, 2.5 a minute) fit. A flush takes 2 calls, so `capacity` is at
-	 * least 2.
+	 * default fit. A flush takes 2 calls, so `capacity` is at least 2.
+	 *
+	 * @default { capacity: 12, refillPerMinute: 2.5 }
 	 */
 	purgeBudget?: PurgeBudget
 	/**
 	 * Seconds after a change in which the source may still answer with the old
-	 * value. What is read then is only cached briefly. 30 by default, at least 10.
-	 * `false` when the source never answers old after a change.
+	 * value. What is read then is only cached briefly. At least 10. `false` when
+	 * the source never answers old after a change.
+	 *
+	 * @default 30
 	 */
 	settle?: number | false
-	/** Says in an `X-Data-Reads` header what a page that may be old was built from. */
+	/** Says in an `X-Data-Reads` header what a page that may be old was built from. @default false */
 	debugDataReads?: boolean
 	/** Serves `/_image` for the `Image` component, from these sources only. */
 	images?: ImageOptions

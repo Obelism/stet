@@ -1,3 +1,4 @@
+import type { PageCache } from '@obelism/stet'
 import type { PageProps } from 'waku/router'
 import { getPinned } from '../../data/index.ts'
 
@@ -6,6 +7,6 @@ export default async function PinnedPage({ params: { id } }: PageProps<'/pinned/
 	return <p data-testid="price">{`Price: ${product?.price}`}</p>
 }
 
-export const pageCache = { maxAge: 300, swr: 600 }
+export const pageCache = { maxAge: 300, swr: 600 } satisfies PageCache
 
 export const getConfig = async () => ({ render: 'dynamic' }) as const
