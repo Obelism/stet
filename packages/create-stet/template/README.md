@@ -1,6 +1,6 @@
 # {{name}}
 
-A [Stet](https://stet.obelism.studio) app: Waku on Cloudflare Workers.
+A [Stet](https://www.obelism.studio/open-source/stet) app: Waku on Cloudflare Workers.
 
 | Command           | What                                                                |
 | ----------------- | ------------------------------------------------------------------- |
