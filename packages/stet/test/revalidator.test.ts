@@ -6,7 +6,7 @@ import type { Proposal } from '../src/hold.ts'
 import { Revalidator, setSettle } from '../src/revalidator.ts'
 import { serializeArgs } from '../src/serialize.ts'
 import { DurableObject, env } from './cloudflare-workers.ts'
-import { memoryStore } from './memory-store.ts'
+import { asleep, memoryStore } from './memory-store.ts'
 
 vi.mock(import('../src/env.ts'), async (original) => ({
 	...(await original()),
@@ -28,9 +28,10 @@ function object() {
 		},
 	}
 	const Constructed = Revalidator as unknown as new (ctx: unknown) => Revalidator
+	const it = new Constructed(ctx)
 	return {
-		it: new Constructed(ctx),
-		store,
+		it,
+		store: asleep(store, it),
 		entries,
 		alarm: () => alarm,
 		// As Cloudflare does before it runs one

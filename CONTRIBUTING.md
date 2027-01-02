@@ -23,6 +23,9 @@ npm run test:tarball # when the package or Getting started changes
 The end to end tests run against deployed Workers in your own Cloudflare
 account. A pull request doesn't need them.
 
+`npm run bench` times what runs on every request, read and webhook, in workerd.
+For a change to one of those, compare it with `main`, a few runs of each.
+
 ## Upgrading Waku
 
 Stet pins one version of Waku, as it relies on parts of it that are not public.

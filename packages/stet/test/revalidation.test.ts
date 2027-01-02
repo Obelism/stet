@@ -18,6 +18,7 @@ import {
 	FLUSH_DELAY_MS,
 	FLUSH_GAP_MS,
 	JOIN_MIN_MS,
+	firstDue,
 	nextAlarm,
 	planFlush,
 	refill,
@@ -26,6 +27,7 @@ import {
 	type PurgeBudget,
 } from '../src/schedule.ts'
 import { cache } from './cloudflare-workers.ts'
+import { Rows } from '../src/rows.ts'
 import { memoryStore } from './memory-store.ts'
 
 const row = (tag: string, due = 0): Pending => ({ tag, due })
@@ -54,10 +56,10 @@ describe('schedule', () => {
 	it('sets the alarm for whichever of those comes last', () => {
 		const full = { tokens: 2, at: 0 }
 		const empty = { tokens: 0, at: 0 }
-		expect(nextAlarm([], full, DEFAULT_PURGE_BUDGET, 0, 0)).toBeUndefined()
-		expect(nextAlarm([row('a', 500)], full, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(500)
-		expect(nextAlarm([row('a')], empty, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(48_000)
-		expect(nextAlarm([row('a')], full, DEFAULT_PURGE_BUDGET, 50_000, 0)).toBe(50_000)
+		expect(nextAlarm(Infinity, full, DEFAULT_PURGE_BUDGET, 0, 0)).toBeUndefined()
+		expect(nextAlarm(500, full, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(500)
+		expect(nextAlarm(0, empty, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(48_000)
+		expect(nextAlarm(0, full, DEFAULT_PURGE_BUDGET, 50_000, 0)).toBe(50_000)
 	})
 	it('backs off further each time, to five minutes', () => {
 		expect([1, 2, 3, 20].map(backoff)).toEqual([5000, 10_000, 20_000, 300_000])
@@ -67,7 +69,8 @@ describe('schedule', () => {
 const WINDOW = 30_000
 
 function harness() {
-	const { store } = memoryStore()
+	const { store: stored } = memoryStore()
+	const store = new Rows(stored)
 	const steps: string[] = []
 	const clock = { now: 0 }
 	const effects = {
@@ -91,16 +94,16 @@ function harness() {
 		clock.now = now
 		return flushTags(store, effects)
 	}
-	const pending = () => store.list<Pending>({ prefix: 'tag:' }).map(([, value]) => value)
+	const pending = () => [...store.tag.values()]
 	const alarm = () =>
 		nextAlarm(
-			pending(),
+			firstDue(pending()),
 			refill(store.get<Bucket>('bucket'), effects.budget, clock.now),
 			effects.budget,
 			notBefore(store),
 			clock.now,
 		)
-	return { store, steps, effects, clock, enqueue, changed, flushAt, pending, alarm }
+	return { store, stored, steps, effects, clock, enqueue, changed, flushAt, pending, alarm }
 }
 
 describe('flushTags', () => {
@@ -450,7 +453,7 @@ describe('the end of a flush', () => {
 			run.effects.consistent = consistent
 			run.enqueue('a')
 			await run.flushAt(1000)
-			return [...run.store.list({ prefix: 'over:' })].length
+			return [...run.stored.list({ prefix: 'over:' })].length
 		}
 		expect(await ends(true)).toBe(1)
 		expect(await ends(false)).toBe(0)
@@ -480,10 +483,10 @@ describe('the settle window', () => {
 	})
 
 	it('forgets what left the window', () => {
-		const { store } = harness()
+		const { store, stored } = harness()
 		markChanged(store, ['a'], 0, WINDOW)
 		markChanged(store, ['b'], WINDOW, WINDOW)
-		expect([...store.list({ prefix: 'changed:' })].map(([key]) => key)).toEqual(['changed:b'])
+		expect([...stored.list({ prefix: 'changed:' })].map(([key]) => key)).toEqual(['changed:b'])
 	})
 
 	it('counts for every tag once everything is flushed', async () => {
@@ -655,7 +658,7 @@ describe('the end of a hold', () => {
 
 describe('a removal', () => {
 	it('is told apart from a change, within the window', () => {
-		const { store } = memoryStore()
+		const store = new Rows(memoryStore().store)
 		markChanged(store, ['a'], 1000, WINDOW)
 		expect(changes(store, ['a'], 2000, WINDOW)).toEqual({ changedAt: 1000, resetAt: 0 })
 		markPurged(store, ['a'], 3000, WINDOW)

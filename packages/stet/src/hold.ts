@@ -1,6 +1,6 @@
 // What was accepted for one data key while its source settles, so that an answer
 // that goes back can be refused.
-import type { Store } from './revalidation.ts'
+import type { Store } from './rows.ts'
 
 export type Versions = Record<string, string | number>
 
