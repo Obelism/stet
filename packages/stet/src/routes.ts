@@ -266,15 +266,12 @@ function matchSegment(spec: Segment, segment: string) {
 	}
 }
 
-/** Runs for each route on every request, so it allocates nothing. */
+/** Runs for each route on every request, so without closures or new arrays. */
 function matches({ spec, catchAll }: PageRoute, parts: string[]) {
 	const extra = parts.length - spec.length
-	if (catchAll === -1) {
-		if (extra !== 0) {
-			return false
-		}
-	} else if (extra < (catchAll && catchAll === spec.length - 1 ? 0 : -1)) {
-		// A catch-all at the end needs at least one segment, except at the root
+	// A catch-all at the end needs at least one segment, except at the root
+	const needsOne = catchAll > 0 && catchAll === spec.length - 1
+	if (catchAll === -1 ? extra !== 0 : extra < (needsOne ? 0 : -1)) {
 		return false
 	}
 	for (let i = 0; i < spec.length; i++) {
@@ -408,8 +405,8 @@ export function toPageRequest(
 		return null
 	}
 	const query = filterSearch(search, policy.searchParams).toString()
-	const kept = isRsc ? new URLSearchParams({ query }).toString() : query
-	const target = `${url.origin}${url.pathname}${kept && `?${kept}`}`
+	const targetQuery = isRsc ? new URLSearchParams({ query }).toString() : query
+	const target = `${url.origin}${url.pathname}${targetQuery && `?${targetQuery}`}`
 	const headers = new Headers({ accept: isRsc ? '*/*' : 'text/html' })
 	// Waku's Cloudflare adapter takes its presence to mean production
 	const visitor = request.headers.get('cf-visitor')
