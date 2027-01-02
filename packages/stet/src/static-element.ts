@@ -9,6 +9,7 @@ const STATIC_RENDER = /requestRedirect\(\) ran while rendering a static element 
  */
 export function staticElementId(): string | undefined {
 	const warn = console.warn
+	const { stackTraceLimit } = Error
 	let id: string | undefined
 	console.warn = (...args: unknown[]) => {
 		const found = STATIC_RENDER.exec(String(args[0]))
@@ -18,12 +19,15 @@ export function staticElementId(): string | undefined {
 			warn(...args)
 		}
 	}
+	// On every read of data, and a stack is most of what the error below costs
+	Error.stackTraceLimit = 0
 	try {
 		// Not a location, on purpose
 		requestRedirect('invalid' as Parameters<typeof requestRedirect>[0])
 	} catch {
 		// Throws outside a request too
 	} finally {
+		Error.stackTraceLimit = stackTraceLimit
 		console.warn = warn
 	}
 	return id

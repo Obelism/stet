@@ -29,6 +29,13 @@ describe('a static element', () => {
 		warn.mockRestore()
 	})
 
+	it('is asked for without a lasting effect on the stacks of errors', () => {
+		const { stackTraceLimit } = Error
+		staticElementId()
+		expect(Error.stackTraceLimit).toBe(stackTraceLimit)
+		expect(stackTraceLimit).toBeGreaterThan(0)
+	})
+
 	it.each(['slot/layout:/', 'slot/root', 'slot/slice:menu'])(
 		'may not load data: %s',
 		async (id) => {
