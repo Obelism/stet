@@ -47,7 +47,13 @@ type Segment =
 	| { type: 'param'; prefix: string; suffix: string }
 	| { type: 'catchAll' }
 
-export type PageRoute = { path: string; spec: Segment[]; policy?: PagePolicy }
+export type PageRoute = {
+	path: string
+	spec: Segment[]
+	/** Where the catch-all is in `spec`, or -1. */
+	catchAll: number
+	policy?: PagePolicy
+}
 
 // The rules below mirror Waku's fsRouter and createPages
 const IGNORED_FOLDERS = ['_actions', '_components', '_hooks']
@@ -174,8 +180,9 @@ export function pageRoutes(
 	})
 	checkPolicies(listed)
 	const policies = new Map(listedEntries(listed))
+	const paths = new Set(routes.flatMap(({ api, path }) => (api ? [] : path)))
 	for (const path of policies.keys()) {
-		if (!routes.some((route) => !route.api && route.path === path)) {
+		if (!paths.has(path)) {
 			throw new Error(`createWorker: there is no page at ${path}`)
 		}
 	}
@@ -189,11 +196,15 @@ export function pageRoutes(
 	return routes
 		// Waku gives a page precedence over an API route of the same shape
 		.sort((a, b) => Number(a.api) - Number(b.api))
-		.map(({ path, api }) => ({
-			path,
-			spec: toSpec(path),
-			policy: api ? undefined : policies.get(path),
-		}))
+		.map(({ path, api }) => {
+			const spec = toSpec(path)
+			return {
+				path,
+				spec,
+				catchAll: spec.findIndex((segment) => segment.type === 'catchAll'),
+				policy: api ? undefined : policies.get(path),
+			}
+		})
 		.sort(byPriority)
 }
 
@@ -217,17 +228,16 @@ export function overlapWarnings(
 }
 
 /** Whether nothing in the path is fixed. */
-function matchesAnything(spec: Segment[]) {
-	const at = spec.findIndex((segment) => segment.type === 'catchAll')
+function matchesAnything({ spec, catchAll }: PageRoute) {
 	const isOpen = (segment: Segment) =>
 		segment.type === 'param' && !segment.prefix && !segment.suffix
-	return at !== -1 && spec.slice(0, at).every(isOpen)
+	return catchAll !== -1 && spec.slice(0, catchAll).every(isOpen)
 }
 
 /** One warning for each catch-all that matches anything and whose policy has no `match`. */
 export function catchAllWarnings(srcDir: string, routes: PageRoute[]) {
-	const paths = routes.flatMap(({ path, spec, policy }) =>
-		matchesAnything(spec) && policy && !policy.match ? [path] : [],
+	const paths = routes.flatMap((route) =>
+		matchesAnything(route) && route.policy && !route.policy.match ? [route.path] : [],
 	)
 	return [...new Set(paths)].map(
 		(path) =>
@@ -246,6 +256,9 @@ function matchSegment(spec: Segment, segment: string) {
 		return false
 	}
 	const value = segment.slice(spec.prefix.length, segment.length - spec.suffix.length)
+	if (!value.includes('%')) {
+		return value !== ''
+	}
 	try {
 		return !!decodeURIComponent(value)
 	} catch {
@@ -253,19 +266,21 @@ function matchSegment(spec: Segment, segment: string) {
 	}
 }
 
-function matches(spec: Segment[], parts: string[]) {
-	const at = spec.findIndex((segment) => segment.type === 'catchAll')
-	if (at === -1) {
-		return spec.length === parts.length && spec.every((s, i) => matchSegment(s, parts[i]!))
-	}
-	const tail = spec.slice(at + 1)
+/** Runs for each route on every request, so without closures or new arrays. */
+function matches({ spec, catchAll }: PageRoute, parts: string[]) {
+	const extra = parts.length - spec.length
 	// A catch-all at the end needs at least one segment, except at the root
-	const least = tail.length ? spec.length - 1 : at && spec.length
-	return (
-		parts.length >= least &&
-		spec.slice(0, at).every((s, i) => matchSegment(s, parts[i]!)) &&
-		tail.every((s, i) => matchSegment(s, parts[parts.length - tail.length + i]!))
-	)
+	const needsOne = catchAll > 0 && catchAll === spec.length - 1
+	if (catchAll === -1 ? extra !== 0 : extra < (needsOne ? 0 : -1)) {
+		return false
+	}
+	for (let i = 0; i < spec.length; i++) {
+		const part = catchAll !== -1 && i > catchAll ? i + extra : i
+		if (i !== catchAll && !matchSegment(spec[i]!, parts[part]!)) {
+			return false
+		}
+	}
+	return true
 }
 
 // Escaped unreserved characters. No browser sends them, Waku reads another path,
@@ -298,7 +313,7 @@ export function matchPage(routes: PageRoute[], path: string): PagePolicy | undef
 	if (parts.includes('') || NEEDLESS_ESCAPE.test(path)) {
 		return
 	}
-	const route = routes.find((route) => matches(route.spec, parts))
+	const route = routes.find((route) => matches(route, parts))
 	return route && covers(route, path) ? route.policy : undefined
 }
 
@@ -389,15 +404,9 @@ export function toPageRequest(
 	if (policy.searchParams?.some((name) => search.getAll(name).length > 1)) {
 		return null
 	}
-	const target = new URL(url.origin)
-	if (isRsc) {
-		target.pathname = url.pathname
-		const query = filterSearch(search, policy.searchParams)
-		target.search = new URLSearchParams({ query: query.toString() }).toString()
-	} else {
-		target.pathname = path
-		target.search = filterSearch(url.searchParams, policy.searchParams).toString()
-	}
+	const query = filterSearch(search, policy.searchParams).toString()
+	const targetQuery = isRsc ? new URLSearchParams({ query }).toString() : query
+	const target = `${url.origin}${url.pathname}${targetQuery && `?${targetQuery}`}`
 	const headers = new Headers({ accept: isRsc ? '*/*' : 'text/html' })
 	// Waku's Cloudflare adapter takes its presence to mean production
 	const visitor = request.headers.get('cf-visitor')

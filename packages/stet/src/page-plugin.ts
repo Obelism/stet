@@ -20,9 +20,9 @@ export async function scanPages(root: string, srcDir: string, isStatic = false) 
 		.sort()
 	const declared: Record<string, PagePolicy> = {}
 	const warnings: string[] = []
-	for (const file of files) {
-		const code = await readFile(join(root, srcDir, file), 'utf8')
-		const config = readPageConfig(file, `${srcDir}/${file.slice(2)}`, code)
+	const codes = await Promise.all(files.map((file) => readFile(join(root, srcDir, file), 'utf8')))
+	for (const [i, file] of files.entries()) {
+		const config = readPageConfig(file, `${srcDir}/${file.slice(2)}`, codes[i]!)
 		warnings.push(...config.warnings)
 		if (config.policy) {
 			declared[file] = config.policy

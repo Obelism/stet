@@ -98,10 +98,17 @@ export const serialize = (value: unknown, name: string): string =>
 
 export const deserialize = (text: string): unknown => parse(text)
 
+// `Uint8Array.toHex` is not in Node 22 and 24
+const HEX = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
+
 export async function sha256(data: string | ArrayBuffer) {
 	const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
 	const digest = await crypto.subtle.digest('SHA-256', bytes)
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+	let hex = ''
+	for (const byte of new Uint8Array(digest)) {
+		hex += HEX[byte]
+	}
+	return hex
 }
 
 export const matchesEtag = (ifNoneMatch: string | null, etag: string) =>
