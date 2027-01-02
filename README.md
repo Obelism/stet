@@ -3,7 +3,7 @@
 **Waku on Cloudflare, with fast pages and data that survives a deploy.**
 
 [Website](https://www.obelism.studio/open-source/stet) ·
-[Docs](https://stet.obelism.studio/docs/getting-started) ·
+[Docs](https://www.obelism.studio/docs/stet/getting-started) ·
 [npm](https://www.npmjs.com/package/@obelism/stet)
 
 [![Pages of version 1 struck out above the cards of version 2, which stand on data blocks named boots, cap, tee and bag.](.github/images/hero.webp)](https://www.obelism.studio/open-source/stet)
@@ -40,7 +40,7 @@ and stream.
 | ---------------------- | -------------------------------------------- |
 | `packages/stet`        | Stet, published as `@obelism/stet`           |
 | `packages/create-stet` | `npm create @obelism/stet`, and its template |
-| `apps/docs`            | The landing page and docs, `stet-docs`       |
+| `apps/docs`            | Docs checks, redirect Worker `stet-docs`     |
 | `apps/example`         | Waku app, Worker `stet-example`              |
 | `apps/shop`            | Shopify shop, Worker `waku-cf-poc-shop`      |
 | `apps/source`          | Fake shop with a rate limit, `stet-source`   |
@@ -49,27 +49,27 @@ and stream.
 
 ## Docs
 
-The docs are for people who use the package: https://stet.obelism.studio. Their
-text is in Obelism Content, and [`apps/docs`](apps/docs) is the site that shows
-it, built with the package. This file is for those who maintain it.
+The docs are for people who use the package: https://www.obelism.studio/docs/stet.
+Their text is part of the website, not of this repository. This file is for those
+who maintain it.
 
-[Getting started](https://stet.obelism.studio/docs/getting-started) ·
-[Project files](https://stet.obelism.studio/docs/project-files) ·
-[Pages](https://stet.obelism.studio/docs/pages) ·
-[Data](https://stet.obelism.studio/docs/data) ·
-[Revalidation](https://stet.obelism.studio/docs/revalidation) ·
-[Rate limited sources](https://stet.obelism.studio/docs/rate-limited-sources) ·
-[Images](https://stet.obelism.studio/docs/images) ·
-[Gateway hook](https://stet.obelism.studio/docs/gateway) ·
-[Deploying](https://stet.obelism.studio/docs/deploying) ·
-[Limits](https://stet.obelism.studio/docs/limits) ·
-[API](https://stet.obelism.studio/docs/api) ·
-[Shopify](https://stet.obelism.studio/docs/shopify)
+[Getting started](https://www.obelism.studio/docs/stet/getting-started) ·
+[Project files](https://www.obelism.studio/docs/stet/project-files) ·
+[Pages](https://www.obelism.studio/docs/stet/pages) ·
+[Data](https://www.obelism.studio/docs/stet/data) ·
+[Revalidation](https://www.obelism.studio/docs/stet/revalidation) ·
+[Rate limited sources](https://www.obelism.studio/docs/stet/rate-limited-sources) ·
+[Images](https://www.obelism.studio/docs/stet/images) ·
+[Gateway hook](https://www.obelism.studio/docs/stet/gateway) ·
+[Deploying](https://www.obelism.studio/docs/stet/deploying) ·
+[Limits](https://www.obelism.studio/docs/stet/limits) ·
+[API](https://www.obelism.studio/docs/stet/api) ·
+[Shopify](https://www.obelism.studio/docs/stet/shopify)
 
-A change to the text is published in Content and needs no deploy. Without a
-token the site runs on a small fixture: for the real text, put
-`CONTENT_DELIVERY_TOKEN` and `CONTENT_ENVIRONMENT` in `apps/docs/.dev.vars`.
-The content model is `apps/docs/content/content-model.json`.
+[`apps/docs`](apps/docs) checks the published text against this code:
+`npm run test:content`. Set `DOCS_ORIGIN` to check another build of the website.
+Its Worker, `stet-docs`, sends the addresses of the old site, stet.obelism.studio,
+to the website.
 
 Do you have an app already? See [Add Stet to an existing app](docs/existing-app.md).
 
@@ -387,11 +387,7 @@ and serves them. `npm run test:plugin-v2` tests the build of an app on
 
 Local: put `ADMIN_TOKEN` and `WEBHOOK_SECRET` in `apps/example/.dev.vars`, then
 `npm run dev -w stet-example`. The source runs inside the same dev server.
-Run `npx waku router typegen` in the app after adding a page. The docs run with
-`npm run dev -w stet-docs`; it lives at
-https://stet.obelism.studio (`ORIGIN` in `apps/docs/src/site.ts`), and is
-`noindex` on `workers.dev`. After adding or renaming a docs page, run
-`npm run og -w stet-docs` for its social image.
+Run `npx waku router typegen` in the app after adding a page.
 
 First deploy, in your own account:
 

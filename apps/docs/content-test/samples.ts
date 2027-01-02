@@ -19,7 +19,7 @@ const SECRETS = [
 	'SANITY_WEBHOOK_SECRET',
 ]
 
-// Content is text an editor publishes, and configs run: only source is taken from
+// The docs are text from the web, and configs run: only source is taken from
 // it. No tool here runs source: `typegen` parses it and `tsc` reads it
 const SOURCE = /^src\/.+\.tsx?$/
 

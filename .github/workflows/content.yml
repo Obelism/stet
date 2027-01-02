@@ -1,6 +1,6 @@
 name: Published docs
 
-# A publish in Content runs no pull request checks, so the live docs are checked nightly
+# A publish on www runs no pull request checks, so the live docs are checked nightly
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -32,6 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run content:fetch
+        # For a release up to v0.6.0, which reads the docs from Content
         env:
           CONTENT_DELIVERY_TOKEN: ${{ secrets.CONTENT_PRODUCTION_DELIVERY_TOKEN }}
           CONTENT_ENVIRONMENT: production

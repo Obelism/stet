@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { PACKAGE } from '../src/site.ts'
 import { commands, files } from './blocks.ts'
 
+const PACKAGE = '@obelism/stet'
 const repo = fileURLToPath(new URL('../../..', import.meta.url))
 const markdown = readFileSync(join(repo, 'apps/docs/test/fixtures/getting-started.md'), 'utf8')
 const root = mkdtempSync(join(tmpdir(), 'stet-tarball-'))
