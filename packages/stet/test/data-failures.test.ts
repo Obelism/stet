@@ -171,6 +171,63 @@ describe('Data entrypoint', () => {
 		logged.mockRestore()
 	})
 
+	it('asks for the copy while the source loads, not after it', async () => {
+		const order: string[] = []
+		const { promise, resolve } = Promise.withResolvers<void>()
+		defineData({
+			name: 'slow',
+			maxAge: 1,
+			tags: () => [],
+			load: async () => {
+				await promise
+				order.push('loaded')
+				return 1
+			},
+		})
+		env.DATA_FALLBACK = {
+			get: async () => {
+				order.push('copy asked')
+				resolve()
+				return null
+			},
+			put: async () => {},
+		}
+		expect((await get('slow')).status).toBe(200)
+		expect(order).toEqual(['copy asked', 'loaded'])
+	})
+
+	it.each([
+		['fails', () => Promise.reject(new Error('down')), 'fallback'],
+		['answers null once', async () => null, 'settling'],
+	])('has the copy another load stored before this one %s', async (how, answer, state) => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const name = `raced, ${how}`
+		let loads = 0
+		const first = Promise.withResolvers<void>()
+		defineData({
+			name,
+			maxAge: 1,
+			tags: () => ['raced'],
+			load: async () => {
+				if (++loads > 1) {
+					return { id: 'x' }
+				}
+				await first.promise
+				return answer()
+			},
+		})
+		const slow = get(name)
+		await get(name)
+		expect(kv.size).toBe(1)
+		first.resolve()
+		const response = await slow
+		expect(response.status).toBe(200)
+		expect(response.headers.get('X-Data-State')).toBe(state)
+		expect(await response.text()).toContain('x')
+		vi.restoreAllMocks()
+	})
+
 	it('drops the copy of something that is gone', async () => {
 		product = { id: 'x' }
 		await get('maybe')

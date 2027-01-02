@@ -125,6 +125,14 @@ describe('createSourceFetch', () => {
 		})
 		await expect(sourceFetch('https://x')).resolves.toBeInstanceOf(Response)
 	})
+	it('does not hold up the answer for its report of the budget', async () => {
+		const report = vi.fn(() => new Promise<void>(() => {}))
+		env.RATE_LIMITER = { getByName: () => ({ acquire: async () => ({ allowed: true }), report }) }
+		const budget = { limit: 10, remaining: 9, resetAt: Date.now() }
+		const reporting = createSourceFetch({ name: 'x', fetch: source, readBudget: () => budget })
+		expect(await (await reporting('https://x')).text()).toBe('ok')
+		expect(report).toHaveBeenCalledExactlyOnceWith(budget)
+	})
 	it('retries a visitor miss once, a refresh never', async () => {
 		source.mockClear()
 		const denied = vi.fn(async () => ({ allowed: false, retryAt: 0 }))

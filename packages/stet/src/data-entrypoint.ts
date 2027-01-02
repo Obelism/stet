@@ -174,12 +174,16 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 			console.error({ message: 'data load failed', data: name, priority, error: String(error) })
 
 		const startedAt = Date.now()
+		// Needed whatever the load does, so not after it. It never rejects
+		const stored = readCopy(key)
+		// Another load may have stored the first one in the meantime
+		const storedByNow = async () => (await stored) ?? (await readCopy(key))
 		let result: unknown
 		try {
 			result = await load()
 		} catch (error) {
 			failed(error)
-			const copy = await readCopy(key)
+			const copy = await storedByNow()
 			// The copy is up to a minute behind what another location may have shown
 			const { window, removedAt } = await settling(tagsOf(copy) ?? [])
 			const held = window && (await heldAnswer(key, window.resetAt))
@@ -202,7 +206,7 @@ export class Data extends PurgeableEntrypoint<DataProps> {
 			})
 		}
 
-		const previous = await readCopy(key)
+		const previous = result == null ? await storedByNow() : await stored
 		if (result == null) {
 			const there = await stillThere(definition, input, key, previous)
 			if (there) {
