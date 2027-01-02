@@ -1,116 +1,104 @@
-// The docs as published in Content, against the code of this checkout.
+// The docs as published on www, against the code of this checkout.
 // `npm run test:content` fetches them first; skipped when nothing was fetched.
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Entry } from '@obelism/content'
-import { beforeAll, describe, expect, it } from 'vitest'
-import { loadDoc, loadDocs, loadHome, type Reader } from '../src/cms/reader.ts'
-import type { Doc, Home } from '../src/cms/views.ts'
-import { GITHUB, ORIGIN } from '../src/site.ts'
+import { describe, expect, it } from 'vitest'
 import { commands, files } from '../test/blocks.ts'
 import { addedBindings, typecheckSamples } from './samples.ts'
+
+const SITE = 'https://www.obelism.studio'
+const GITHUB = 'https://github.com/Obelism/stet'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const repo = join(root, '../..')
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
 
-type Fetched = { environment: string; docs: Entry[]; home: Entry }
+type Fetched = { origin: string; pages: { path: string; markdown: string }[] }
 
 const fetched: Fetched | undefined = existsSync(join(root, '.content.json'))
 	? JSON.parse(read('.content.json'))
 	: undefined
 
-const docs = new Map<string, Doc>()
-let home: Home
-
-const ids = (html: string) => [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
-const hrefs = (html: string) => [...html.matchAll(/ href="([^"]+)"/g)].map((match) => match[1]!)
+const docs = new Map(fetched?.pages.map(({ path, markdown }) => [path, markdown]))
 const markdown = (slug: string) => {
-	const doc = docs.get(`/docs/${slug}`)
+	const doc = docs.get(`/docs/stet/${slug}`)
 	expect(doc, slug).toBeDefined()
-	return doc!.markdown
+	return doc!
 }
 
-describe.skipIf(!fetched)(`the docs in Content (${fetched?.environment})`, () => {
-	beforeAll(async () => {
-		const reader: Reader = {
-			docs: async () => fetched!.docs,
-			page: async (path) =>
-				[fetched!.home, ...fetched!.docs].find((entry) => entry.path === path) ?? null,
-			redirects: async () => [],
-		}
-		for (const { slug } of await loadDocs(reader)) {
-			docs.set(`/docs/${slug}`, (await loadDoc(reader, slug))!)
-		}
-		home = (await loadHome(reader))!
-	}, 120_000)
+const withoutFences = (text: string) => text.replace(/^[ \t]*```[\s\S]*?^[ \t]*```$/gm, '')
+const links = (text: string) =>
+	[...withoutFences(text).matchAll(/\]\(([^)\s]+)\)| href="([^"]+)"/g)].map(
+		(match) => (match[1] ?? match[2])!,
+	)
 
-	const check = (from: string, href: string) => {
-		if (href.startsWith(`${GITHUB}/blob/main/`) || href.startsWith(`${GITHUB}/tree/main/`)) {
-			const [path] = href.slice(`${GITHUB}/blob/main/`.length).split('#')
-			expect(existsSync(join(repo, path!)), `${from}: ${href}`).toBe(true)
-			return
+/** A heading's `[#id]` as www writes it, or else its slug as GitHub makes it. */
+function anchors(text: string) {
+	const seen = new Map<string, number>()
+	return [...withoutFences(text).matchAll(/^#{1,6} (.+)$/gm)].map(([, heading]) => {
+		const id = / \[#([^\]]+)\]$/.exec(heading!)?.[1]
+		if (id) {
+			return id
 		}
-		if (href.startsWith(`${GITHUB}#`)) {
-			const readme = readFileSync(join(repo, 'README.md'), 'utf8')
-			const headings = [...readme.matchAll(/^#+ (.+)$/gm)].map((match) =>
-				match[1]!.toLowerCase().replace(/\s+/g, '-'),
-			)
-			expect(headings, `${from}: ${href}`).toContain(href.split('#')[1])
-			return
+		const slug = heading!
+			.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+			.toLowerCase()
+			.replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
+			.replaceAll(' ', '-')
+		const count = seen.get(slug) ?? 0
+		seen.set(slug, count + 1)
+		return count ? `${slug}-${count}` : slug
+	})
+}
+
+function check(from: string, href: string) {
+	const [url, anchor] = href.split('#')
+	const message = `${from}: ${href}`
+	if (url === GITHUB || url!.startsWith(`${GITHUB}/`)) {
+		const file = /^\/(?:blob|tree)\/main\/(.+)$/.exec(url!.slice(GITHUB.length))?.[1]
+		if (file) {
+			expect(existsSync(join(repo, file)), message).toBe(true)
 		}
-		if (/^(https?|mailto):/.test(href)) {
-			return
+		const target = file ?? (url === GITHUB ? 'README.md' : '')
+		if (anchor && target.endsWith('.md')) {
+			expect(anchors(readFileSync(join(repo, target), 'utf8')), message).toContain(anchor)
 		}
-		const [path, anchor] = href.split('#')
-		const page = path || from
-		if (page === '/') {
-			if (anchor) {
-				const anchors = home.blocks.map((block) => ('anchor' in block ? block.anchor : ''))
-				expect(anchors, `${from}: ${href}`).toContain(anchor)
-			}
-			return
-		}
-		const doc = docs.get(page)
-		expect(doc, `${from}: ${href}`).toBeDefined()
-		if (anchor) {
-			expect(ids(doc!.html), `${from}: ${href}`).toContain(anchor)
-		}
+		return
 	}
+	const path = url!.startsWith(SITE) ? url!.slice(SITE.length) : url!
+	const page = path || from
+	if (!/^\/docs\/stet(\/[\w-]+)?$/.test(page)) {
+		return
+	}
+	const doc = docs.get(page)
+	expect(doc, message).toBeDefined()
+	if (anchor) {
+		expect(anchors(doc!), message).toContain(anchor)
+	}
+}
 
-	it('have pages and a landing page', () => {
+describe.skipIf(!fetched)(`the docs on ${fetched?.origin}`, () => {
+	it('have pages', () => {
 		expect(docs.size).toBeGreaterThan(5)
-		expect(home.blocks.length).toBeGreaterThan(0)
 	})
 
 	it('link to what exists', () => {
 		for (const [path, doc] of docs) {
-			for (const href of hrefs(doc.html)) {
+			for (const href of links(doc)) {
 				check(path, href)
 			}
 		}
-		for (const block of home.blocks) {
-			const buttons =
-				block.type === 'hero'
-					? [block.primary, block.secondary]
-					: block.type === 'closing'
-						? [block.button]
-						: []
-			for (const button of buttons) {
-				if (button) {
-					check('/', button.href)
-				}
-			}
-		}
-		const source = read('src/components/header.tsx')
-		for (const href of hrefs(source)) {
-			check('/', href)
-		}
-		const readme = readFileSync(join(repo, 'README.md'), 'utf8')
-		for (const [, href] of readme.matchAll(/\]\(([^)]+)\)/g)) {
-			if (href!.startsWith(`${ORIGIN}/docs/`)) {
-				check('README.md', href!.slice(ORIGIN.length))
+	})
+
+	it('have what the READMEs link to', () => {
+		for (const file of ['README.md', 'packages/stet/README.md']) {
+			const hrefs = links(readFileSync(join(repo, file), 'utf8')).filter((href) =>
+				href.startsWith(`${SITE}/docs/stet`),
+			)
+			expect(hrefs.length, file).toBeGreaterThan(0)
+			for (const href of hrefs) {
+				check(file, href)
 			}
 		}
 	})
@@ -132,11 +120,11 @@ describe.skipIf(!fetched)(`the docs in Content (${fetched?.environment})`, () =>
 		})
 		expect(names.length).toBeGreaterThan(20)
 		for (const name of names) {
-			expect(api, name).toMatch(new RegExp(`^### ${name}$`, 'm'))
+			expect(api, name).toMatch(new RegExp(`^### ${name}( \\[#[^\\]]+\\])?$`, 'm'))
 		}
 	})
 
-	// The tarball test follows the fixture, so that it needs no Content
+	// The tarball test follows the fixture, so that it needs no network
 	it('start a project as the tarball test does', () => {
 		const published = markdown('getting-started')
 		const fixture = read('test/fixtures/getting-started.md')
@@ -148,8 +136,11 @@ describe.skipIf(!fetched)(`the docs in Content (${fetched?.environment})`, () =>
 		const out = join(root, '.samples')
 		rmSync(out, { recursive: true, force: true })
 		const ratelimits = read('test/fixtures/ratelimits.txt')
-		const pages = [...docs.values()]
-		// Configs are never taken from Content, so it has to agree with the repo's
+		const pages = [...docs].map(([path, markdown]) => ({
+			slug: path.split('/')[3] ?? 'index',
+			markdown,
+		}))
+		// Configs are never taken from the docs, so it has to agree with the repo's
 		for (const { markdown, slug } of pages) {
 			const added = addedBindings(markdown)
 			if (added) {
@@ -160,35 +151,4 @@ describe.skipIf(!fetched)(`the docs in Content (${fetched?.environment})`, () =>
 		expect(typecheckSamples({ pages, starter, ratelimits, out })).toEqual([])
 		rmSync(out, { recursive: true, force: true })
 	}, 300_000)
-
-	/** WCAG relative luminance. */
-	function luminance(hex: string) {
-		const [r, g, b] = [1, 3, 5].map((i) => {
-			const channel = parseInt(hex.slice(i, i + 2), 16) / 255
-			return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-		})
-		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-	}
-
-	it('have code colours of at least 4.5:1', () => {
-		const token = /--code: (\d+), (\d+), (\d+)/.exec(read('src/styles/global.css'))!
-		const background =
-			'#' +
-			token
-				.slice(1)
-				.map((value) => Number(value).toString(16).padStart(2, '0'))
-				.join('')
-		const html =
-			home.blocks
-				.flatMap((block) =>
-					block.type === 'feature' ? block.samples.map((sample) => sample.html) : [],
-				)
-				.join('') + [...docs.values()].map((doc) => doc.html).join('')
-		const colors = new Set([...html.matchAll(/[";]color:(#[0-9a-fA-F]{6})/g)].map((m) => m[1]!))
-		expect(colors.size).toBeGreaterThan(3)
-		for (const color of colors) {
-			const [a, b] = [luminance(color), luminance(background)].sort((x, y) => y - x)
-			expect((a! + 0.05) / (b! + 0.05), `${color} on ${background}`).toBeGreaterThanOrEqual(4.5)
-		}
-	})
 })

@@ -3,7 +3,7 @@
 **Waku on Cloudflare, with fast pages and data that survives a deploy.**
 
 [Website](https://www.obelism.studio/open-source/stet) ·
-[Docs](https://stet.obelism.studio/docs/getting-started) ·
+[Docs](https://www.obelism.studio/docs/stet/getting-started) ·
 [npm](https://www.npmjs.com/package/@obelism/stet)
 
 [![Pages of version 1 struck out above the cards of version 2, which stand on data blocks named boots, cap, tee and bag.](https://raw.githubusercontent.com/Obelism/stet/main/.github/images/hero.webp)](https://www.obelism.studio/open-source/stet)
@@ -37,7 +37,7 @@ and stream.
 ## Add it to a project
 
 To add it to a project, follow "By hand" in
-[Getting started](https://stet.obelism.studio/docs/getting-started#by-hand).
+[Getting started](https://www.obelism.studio/docs/stet/getting-started#by-hand).
 
 ## Example
 
@@ -72,7 +72,7 @@ export const getProduct = defineData({
 ```
 
 Besides your pages and data an app has `vite: stet()` in `waku.config.ts` and a
-short `wrangler.jsonc`. [The docs](https://stet.obelism.studio) have the rest.
+short `wrangler.jsonc`. [The docs](https://www.obelism.studio/docs/stet) have the rest.
 
 `@cloudflare/vite-plugin` 2, with `cloudflare.config.ts` and `cf deploy`, works
 [experimentally](https://github.com/Obelism/stet/blob/main/docs/existing-app.md#version-2-of-the-cloudflare-vite-plugin-experimental).

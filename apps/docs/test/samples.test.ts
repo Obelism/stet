@@ -1,4 +1,4 @@
-// Samples are text an editor publishes: nothing in them may run here
+// Samples are text from the web: nothing in them may run here
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'

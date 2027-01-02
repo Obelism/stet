@@ -84,8 +84,7 @@ jobs:
       - run: npm ci
       - run: npm run test:plugin-v2
 
-  # The docs live in Content: those of `develop` against this code. Forks have no
-  # token, and skip them
+  # The docs live on www.obelism.studio: those against this code
   content:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -98,11 +97,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Only this step has the token: what follows runs what editors published.
-      # Without one (a fork, or no secret) it says so, and the checks skip
       - run: npm run content:fetch
-        env:
-          CONTENT_DELIVERY_TOKEN: ${{ secrets.CONTENT_DELIVERY_TOKEN }}
       - run: npm run content:check
 
   # The one required check
