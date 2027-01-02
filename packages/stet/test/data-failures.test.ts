@@ -171,6 +171,29 @@ describe('Data entrypoint', () => {
 		logged.mockRestore()
 	})
 
+	it('asks for the copy while the source loads, not after it', async () => {
+		const order: string[] = []
+		const { promise, resolve } = Promise.withResolvers<void>()
+		defineData({
+			name: 'slow',
+			maxAge: 1,
+			tags: () => [],
+			load: async () => {
+				await promise
+				order.push('loaded')
+			},
+		})
+		env.DATA_FALLBACK = {
+			get: async () => {
+				order.push('copy asked')
+				resolve()
+				return null
+			},
+		}
+		expect((await get('slow')).status).toBe(200)
+		expect(order).toEqual(['copy asked', 'loaded'])
+	})
+
 	it('drops the copy of something that is gone', async () => {
 		product = { id: 'x' }
 		await get('maybe')

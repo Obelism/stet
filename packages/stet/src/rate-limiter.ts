@@ -1,4 +1,4 @@
-import { DurableObject } from 'cloudflare:workers'
+import { DurableObject, waitUntil } from 'cloudflare:workers'
 import {
 	reportBudget,
 	takeFromBudget,
@@ -105,6 +105,14 @@ export function createSourceFetch(options: SourceFetchOptions) {
 		}
 	}
 
+	const report = async (budget: Budget) => {
+		try {
+			await limiter().report(budget)
+		} catch (error) {
+			failOpen(options.name, error)
+		}
+	}
+
 	return async (
 		input: string,
 		init?: RequestInit,
@@ -131,11 +139,8 @@ export function createSourceFetch(options: SourceFetchOptions) {
 		const budget = options.readBudget(response.headers)
 		if (budget) {
 			warnUnit(options.name, budget.resetAt)
-			try {
-				await limiter().report(budget)
-			} catch (error) {
-				failOpen(options.name, error)
-			}
+			// The caller has nothing to wait for: `acquire` has counted this call already
+			waitUntil(report(budget))
 		}
 		if (response.body) {
 			await Promise.race([response.clone().arrayBuffer(), expired])
