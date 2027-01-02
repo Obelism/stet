@@ -1,6 +1,6 @@
 # {{name}}
 
-A [Stet](https://stet.obelism.studio) app: Waku on Cloudflare Workers, set up for the Cloudflare
+A [Stet](https://www.obelism.studio/open-source/stet) app: Waku on Cloudflare Workers, set up for the Cloudflare
 CLI, `cf`. This setup is experimental: it uses version 2 of the Cloudflare Vite plugin, and Waku
 itself supports only version 1.
 

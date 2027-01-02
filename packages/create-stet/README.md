@@ -1,6 +1,8 @@
 # @obelism/create-stet
 
-Start a [Stet](https://stet.obelism.studio) app, Waku on Cloudflare Workers:
+[![Pages of version 1 struck out above the cards of version 2, which stand on data blocks named boots, cap, tee and bag.](https://raw.githubusercontent.com/Obelism/stet/main/.github/images/hero.webp)](https://www.obelism.studio/open-source/stet)
+
+Start a [Stet](https://www.obelism.studio/open-source/stet) app, Waku on Cloudflare Workers:
 
 ```sh
 npm create @obelism/stet@latest my-app
