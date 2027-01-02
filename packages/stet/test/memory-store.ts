@@ -13,14 +13,22 @@ export function memoryStore() {
 }
 
 /** Writes to the storage of an object that sleeps, so it reads them when it wakes. */
-export const asleep = (store: Store, object: object): Store => ({
-	...store,
-	put(key, value) {
-		store.put(key, value)
-		Object.assign(object, { loaded: undefined })
-	},
-	delete(key) {
-		store.delete(key)
-		Object.assign(object, { loaded: undefined })
-	},
-})
+export function asleep(store: Store, object: object): Store {
+	const sleep = () => {
+		if (!('loaded' in object)) {
+			throw new Error('The object keeps its rows under another name')
+		}
+		object.loaded = undefined
+	}
+	return {
+		...store,
+		put(key, value) {
+			store.put(key, value)
+			sleep()
+		},
+		delete(key) {
+			store.delete(key)
+			sleep()
+		},
+	}
+}

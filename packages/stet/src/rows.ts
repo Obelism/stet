@@ -60,7 +60,6 @@ export class Times extends Group<number> {
 
 	override put(name: string, at: number) {
 		this.store.put(this.prefix + name, at)
-		// To the end of the order
 		this.rows.delete(name)
 		this.rows.set(name, at)
 		this.latest = Math.max(this.latest, at)

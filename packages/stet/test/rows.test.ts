@@ -80,4 +80,31 @@ describe('storage that fails halfway', () => {
 		await object.enqueue(['a', 'b'])
 		expect(object.stats().pending).toBe(3)
 	})
+
+	it('restarts the object when its rows can not be read again', async () => {
+		const { store } = memoryStore()
+		let broken = false
+		const kv: Store = {
+			...store,
+			list(options) {
+				if (broken) {
+					throw new Error('unreadable')
+				}
+				return store.list(options)
+			},
+		}
+		const transactionSync = (run: () => void) => {
+			run()
+			if (broken) {
+				throw new Error('full')
+			}
+		}
+		const abort = vi.fn()
+		const storage = { kv, transactionSync, getAlarm: async () => null, setAlarm: async () => {} }
+		const object = new Revalidator({ storage, abort } as never, undefined as never)
+		await object.enqueue(['before'])
+		broken = true
+		await expect(object.enqueue(['a'])).rejects.toThrow('full')
+		expect(abort).toHaveBeenCalledOnce()
+	})
 })

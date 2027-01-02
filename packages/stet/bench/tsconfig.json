@@ -1,5 +1,5 @@
 {
 	"extends": "../tsconfig.json",
-	"compilerOptions": { "lib": ["es2024", "es2026.typedarrays"], "jsx": "react-jsx" },
+	"compilerOptions": { "jsx": "react-jsx" },
 	"include": ["."]
 }

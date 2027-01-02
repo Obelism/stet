@@ -89,7 +89,12 @@ export class Revalidator extends DurableObject {
 		try {
 			this.ctx.storage.transactionSync(run)
 		} catch (error) {
-			this.rows.load()
+			try {
+				this.rows.load()
+			} catch {
+				// Starts over from storage, as memory has what was rolled back
+				this.ctx.abort()
+			}
 			throw error
 		}
 	}

@@ -40,7 +40,7 @@ export const FALLBACK_TTL = 30 * 86_400
 // A day more, for a copy that was written late
 const REMOVAL_KEPT_MS = (FALLBACK_TTL + 86_400) * 1000
 const REMOVALS_KEPT = 50_000
-// Cut further than the limit, so that not every removal past it reads all rows
+// Cut further than the limit, so that not every removal past it has to cut again
 const REMOVALS_CUT_TO = REMOVALS_KEPT * 0.9
 const REMOVAL_COUNT_KEY = 'removal-count'
 const REMOVAL_SWEPT_KEY = 'removal-swept'
