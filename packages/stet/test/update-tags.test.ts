@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { env, exports } from './cloudflare-workers.ts'
 import { files } from './virtual-pages.ts'
-import { memoryStore } from './memory-store.ts'
+import { asleep, memoryStore } from './memory-store.ts'
 import { defineData } from '../src/define-data.ts'
 import { updateTags } from '../src/update-tags.ts'
 import { createWorker } from '../src/worker.ts'
@@ -93,7 +93,7 @@ function createDurable() {
 					}
 				: undefined,
 	})
-	return { store, object, calls, stub }
+	return { store: asleep(store, object), object, calls, stub }
 }
 
 beforeAll(() => {

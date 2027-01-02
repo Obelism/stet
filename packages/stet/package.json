@@ -64,7 +64,7 @@
 	"scripts": {
 		"build": "rm -rf dist && tsc -p tsconfig.build.json",
 		"prepack": "npm run build",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p test/types"
+		"typecheck": "tsc --noEmit && tsc --noEmit -p test/types && tsc --noEmit -p bench"
 	},
 	"dependencies": {
 		"devalue": "^6.0.4"
@@ -74,6 +74,8 @@
 		"@cloudflare/workers-types": "^5.20261225.1",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
+		"esbuild": "^0.28.2",
+		"miniflare": "^5.20261217.1",
 		"valibot": "^1.6.0",
 		"vite": "^8.4.6",
 		"zod": "^4.6.6"

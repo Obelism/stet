@@ -10,14 +10,14 @@ import {
 	lastRemoval,
 	markPurged,
 	notBefore,
-	pendingRows,
 	purging,
-	type Store,
 	SHORT_MAX_AGE,
 } from './revalidation.ts'
+import { Rows, type Store } from './rows.ts'
 import {
 	CALLS_PER_FLUSH,
 	DEFAULT_PURGE_BUDGET,
+	firstDue,
 	nextAlarm,
 	refill,
 	waitsForTokens,
@@ -77,25 +77,45 @@ export const consistentSource = () => consistent
 /** The Durable Object that queues and purges revalidated tags. Export it from your Worker. */
 export class Revalidator extends DurableObject {
 	private store = this.ctx.storage.kv as Store
+	private loaded: Rows | undefined
 	private flushing = false
 
+	/** Not for an object that holds an answer: it has the whole answer in its rows. */
+	private get rows() {
+		return (this.loaded ??= new Rows(this.store))
+	}
+
+	private change(run: () => void) {
+		try {
+			this.ctx.storage.transactionSync(run)
+		} catch (error) {
+			try {
+				this.rows.load()
+			} catch {
+				// Starts over from storage, as memory has what was rolled back
+				this.ctx.abort()
+			}
+			throw error
+		}
+	}
+
 	async enqueue(tags: string[]) {
-		this.ctx.storage.transactionSync(() => enqueueTags(this.store, tags, Date.now(), settleMs))
+		this.change(() => enqueueTags(this.rows, tags, Date.now(), settleMs))
 		await this.schedule()
 	}
 
 	/** For a removal that is purged without going through the queue. */
 	mark(tags: string[]) {
-		this.ctx.storage.transactionSync(() => markPurged(this.store, tags, Date.now(), settleMs))
+		this.change(() => markPurged(this.rows, tags, Date.now(), settleMs))
 	}
 
 	/** `settled`: nothing changed lately, only a removal from longer ago is there to tell. */
 	changes(tags: string[]) {
 		const now = Date.now()
-		const recent = changes(this.store, tags, now, settleMs)
-		const removedAt = lastRemoval(this.store, tags)
+		const recent = changes(this.rows, tags, now, settleMs)
+		const removedAt = lastRemoval(this.rows, tags)
 		// Lists what is pending, which only a consistent source needs
-		const purge = consistent ? purging(this.store, tags, now, settleMs) : undefined
+		const purge = consistent ? purging(this.rows, tags, now, settleMs) : undefined
 		return recent || removedAt || purge?.pending
 			? { resetAt: 0, ...recent, ...purge, removedAt, settled: !recent }
 			: undefined
@@ -104,7 +124,7 @@ export class Revalidator extends DurableObject {
 	/** Whether a change made then has been purged and has settled. `null`: of any tag. */
 	purged(tags: string[] | null, changedAt: number) {
 		const now = Date.now()
-		const { pending, purgedBy } = purging(this.store, tags, now, settleMs)
+		const { pending, purgedBy } = purging(this.rows, tags, now, settleMs)
 		// An old answer from the end of the window is still cached for its short lifetime
 		const settledBy = changedAt + (consistent ? 0 : settleMs + SHORT_MAX_AGE * 1000)
 		return !pending && now > Math.max(purgedBy, settledBy) + CLOCK_SKEW_MS
@@ -112,20 +132,20 @@ export class Revalidator extends DurableObject {
 
 	/** For the cookie of `updateTags`. */
 	signingKey() {
-		let key = this.store.get<Uint8Array<ArrayBuffer>>('cookie-key')
+		let key = this.rows.get<Uint8Array<ArrayBuffer>>('cookie-key')
 		if (!key) {
 			key = crypto.getRandomValues(new Uint8Array(32))
-			this.store.put('cookie-key', key)
+			this.rows.put('cookie-key', key)
 		}
 		return key
 	}
 
 	async repurge(tags: string[]) {
 		// Only with budget to spare: a change itself matters more
-		if (refill(this.store.get<Bucket>('bucket'), budget, Date.now()).tokens < budget.capacity / 2) {
+		if (refill(this.rows.get<Bucket>('bucket'), budget, Date.now()).tokens < budget.capacity / 2) {
 			return
 		}
-		this.ctx.storage.transactionSync(() => enqueueAgain(this.store, tags, Date.now(), settleMs))
+		this.change(() => enqueueAgain(this.rows, tags, Date.now(), settleMs))
 		await this.schedule()
 	}
 
@@ -153,7 +173,7 @@ export class Revalidator extends DurableObject {
 		}
 		this.flushing = true
 		try {
-			await flushTags(this.store, {
+			await flushTags(this.rows, {
 				budget,
 				now: Date.now,
 				windowMs: settleMs,
@@ -170,18 +190,18 @@ export class Revalidator extends DurableObject {
 
 	stats() {
 		return {
-			calls: this.store.get<number>('calls') ?? 0,
-			pending: pendingRows(this.store).length,
+			calls: this.rows.get<number>('calls') ?? 0,
+			pending: this.rows.tag.size,
 		}
 	}
 
 	private async schedule() {
 		const now = Date.now()
-		const rows = pendingRows(this.store)
-		const earliest = notBefore(this.store)
+		const due = firstDue(this.rows.tag.values())
+		const earliest = notBefore(this.rows)
 		const at = nextAlarm(
-			rows,
-			refill(this.store.get<Bucket>('bucket'), budget, now),
+			due,
+			refill(this.rows.get<Bucket>('bucket'), budget, now),
 			budget,
 			earliest,
 			now,
@@ -189,13 +209,13 @@ export class Revalidator extends DurableObject {
 		if (at === undefined) {
 			return
 		}
-		const waitsUntil = this.store.get<number>('waitsUntil') ?? 0
+		const waitsUntil = this.rows.get<number>('waitsUntil') ?? 0
 		// During a flush its own tags are still pending. The alarm asks again after it
-		if (!this.flushing && waitsUntil <= now && waitsForTokens(rows, at, earliest, now)) {
-			this.store.put('waitsUntil', at)
+		if (!this.flushing && waitsUntil <= now && waitsForTokens(due, at, earliest, now)) {
+			this.rows.put('waitsUntil', at)
 			console.warn({
 				message: 'revalidation waits for the purge budget',
-				tags: rows.length,
+				tags: this.rows.tag.size,
 				delayMs: at - now,
 			})
 		}

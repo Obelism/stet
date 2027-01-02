@@ -42,24 +42,33 @@ export function planFlush(rows: Pending[], tokens: number, notBefore: number, no
 	return { everything, batch, changesLeft: due.slice(batch.length).some((row) => !row.again) }
 }
 
+/** When the first of them is due, `Infinity` for none. */
+export function firstDue(rows: Iterable<Pending>) {
+	let first = Infinity
+	for (const { due } of rows) {
+		first = Math.min(first, due)
+	}
+	return first
+}
+
+/** @param due Of the first tag that waits. */
 export function nextAlarm(
-	rows: Pending[],
+	due: number,
 	bucket: Bucket,
 	budget: PurgeBudget,
 	notBefore: number,
 	now: number,
 ) {
-	if (!rows.length) {
+	if (due === Infinity) {
 		return
 	}
 	const missing = Math.max(0, CALLS_PER_FLUSH - bucket.tokens)
 	const tokensAt = now + Math.ceil((missing / budget.refillPerMinute) * 60_000)
-	const earliest = rows.reduce((min, row) => Math.min(min, row.due), Infinity)
-	return Math.max(earliest, notBefore, tokensAt)
+	return Math.max(due, notBefore, tokensAt)
 }
 
 /** Whether `at`, from `nextAlarm`, is this late only because tokens are missing. */
-export const waitsForTokens = (rows: Pending[], at: number, notBefore: number, now: number) =>
-	at > now && at > notBefore && rows.some((row) => row.due < at)
+export const waitsForTokens = (due: number, at: number, notBefore: number, now: number) =>
+	at > now && at > notBefore && due < at
 
 export const backoff = (failures: number) => Math.min(MAX_BACKOFF_MS, 5000 * 2 ** (failures - 1))

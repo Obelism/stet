@@ -18,6 +18,7 @@ import {
 	FLUSH_DELAY_MS,
 	FLUSH_GAP_MS,
 	JOIN_MIN_MS,
+	firstDue,
 	nextAlarm,
 	planFlush,
 	refill,
@@ -26,6 +27,7 @@ import {
 	type PurgeBudget,
 } from '../src/schedule.ts'
 import { cache } from './cloudflare-workers.ts'
+import { Rows } from '../src/rows.ts'
 import { memoryStore } from './memory-store.ts'
 
 const row = (tag: string, due = 0): Pending => ({ tag, due })
@@ -54,10 +56,10 @@ describe('schedule', () => {
 	it('sets the alarm for whichever of those comes last', () => {
 		const full = { tokens: 2, at: 0 }
 		const empty = { tokens: 0, at: 0 }
-		expect(nextAlarm([], full, DEFAULT_PURGE_BUDGET, 0, 0)).toBeUndefined()
-		expect(nextAlarm([row('a', 500)], full, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(500)
-		expect(nextAlarm([row('a')], empty, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(48_000)
-		expect(nextAlarm([row('a')], full, DEFAULT_PURGE_BUDGET, 50_000, 0)).toBe(50_000)
+		expect(nextAlarm(Infinity, full, DEFAULT_PURGE_BUDGET, 0, 0)).toBeUndefined()
+		expect(nextAlarm(500, full, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(500)
+		expect(nextAlarm(0, empty, DEFAULT_PURGE_BUDGET, 0, 0)).toBe(48_000)
+		expect(nextAlarm(0, full, DEFAULT_PURGE_BUDGET, 50_000, 0)).toBe(50_000)
 	})
 	it('backs off further each time, to five minutes', () => {
 		expect([1, 2, 3, 20].map(backoff)).toEqual([5000, 10_000, 20_000, 300_000])
@@ -68,6 +70,7 @@ const WINDOW = 30_000
 
 function harness() {
 	const { store } = memoryStore()
+	const kept = new Rows(store)
 	const steps: string[] = []
 	const clock = { now: 0 }
 	const effects = {
@@ -85,22 +88,22 @@ function harness() {
 			steps.push(`purge ${target}`)
 		}),
 	}
-	const enqueue = (...tags: string[]) => enqueueTags(store, tags, clock.now, WINDOW)
-	const changed = (...tags: string[]) => !!changes(store, tags, clock.now, WINDOW)
+	const enqueue = (...tags: string[]) => enqueueTags(kept, tags, clock.now, WINDOW)
+	const changed = (...tags: string[]) => !!changes(kept, tags, clock.now, WINDOW)
 	const flushAt = (now: number) => {
 		clock.now = now
-		return flushTags(store, effects)
+		return flushTags(kept, effects)
 	}
-	const pending = () => store.list<Pending>({ prefix: 'tag:' }).map(([, value]) => value)
+	const pending = () => [...kept.tag.values()]
 	const alarm = () =>
 		nextAlarm(
-			pending(),
-			refill(store.get<Bucket>('bucket'), effects.budget, clock.now),
+			firstDue(pending()),
+			refill(kept.get<Bucket>('bucket'), effects.budget, clock.now),
 			effects.budget,
-			notBefore(store),
+			notBefore(kept),
 			clock.now,
 		)
-	return { store, steps, effects, clock, enqueue, changed, flushAt, pending, alarm }
+	return { kept, store, steps, effects, clock, enqueue, changed, flushAt, pending, alarm }
 }
 
 describe('flushTags', () => {
@@ -172,12 +175,12 @@ describe('flushTags', () => {
 	})
 
 	it('purges everything with two calls when too much is due', async () => {
-		const { effects, steps, store, enqueue, flushAt } = harness()
+		const { effects, steps, kept, enqueue, flushAt } = harness()
 		enqueue(...rows(501).map(({ tag }) => tag))
 		await flushAt(1000)
 		expect(steps).toEqual(['invalidate everything', 'purge everything'])
 		expect(effects.invalidate).toHaveBeenCalledTimes(1)
-		expect(store.get<number>('calls')).toBe(2)
+		expect(kept.get<number>('calls')).toBe(2)
 	})
 })
 
@@ -187,7 +190,7 @@ async function stream(
 	budget: PurgeBudget = DEFAULT_PURGE_BUDGET,
 	{ tagOf = (() => 'a') as (i: number) => string, traffic = false } = {},
 ) {
-	const { store, effects, clock, enqueue, flushAt, pending, alarm } = harness()
+	const { kept, effects, clock, enqueue, flushAt, pending, alarm } = harness()
 	effects.budget = budget
 	const flushes: number[] = []
 	/** When the pages of each tag were last purged. */
@@ -202,8 +205,8 @@ async function stream(
 	const answer = (tags: string[]) => ({
 		at: clock.now + 500,
 		run: () => {
-			if (refill(store.get<Bucket>('bucket'), budget, clock.now).tokens >= budget.capacity / 2) {
-				enqueueAgain(store, tags, clock.now, WINDOW)
+			if (refill(kept.get<Bucket>('bucket'), budget, clock.now).tokens >= budget.capacity / 2) {
+				enqueueAgain(kept, tags, clock.now, WINDOW)
 			}
 		},
 	})
@@ -231,7 +234,7 @@ async function stream(
 		} else if (at !== undefined) {
 			await flushAt(Math.max(at, clock.now))
 		} else {
-			return { flushes, pending: pending(), purged, calls: store.get<number>('calls') ?? 0 }
+			return { flushes, pending: pending(), purged, calls: kept.get<number>('calls') ?? 0 }
 		}
 	}
 	throw new Error('the alarm never ran out')
@@ -327,10 +330,10 @@ describe('a tag that keeps changing', () => {
 	})
 
 	it('purges the pages once for a change to a tag awaiting its second purge', async () => {
-		const { store, steps, enqueue, clock, flushAt, pending } = harness()
+		const { kept, steps, enqueue, clock, flushAt, pending } = harness()
 		enqueue('a')
 		await flushAt(1000)
-		enqueueAgain(store, ['a'], clock.now, WINDOW)
+		enqueueAgain(kept, ['a'], clock.now, WINDOW)
 		clock.now = 2500
 		enqueue('a')
 		expect(pending()).toEqual([{ tag: 'a', due: 3000, changedAt: 2500 }])
@@ -407,7 +410,7 @@ describe('the gap between flushes', () => {
 		const run = harness()
 		run.enqueue('a')
 		await run.flushAt(1000)
-		enqueueAgain(run.store, ['a'], run.clock.now, WINDOW)
+		enqueueAgain(run.kept, ['a'], run.clock.now, WINDOW)
 		run.steps.length = 0
 		return run
 	}
@@ -480,9 +483,9 @@ describe('the settle window', () => {
 	})
 
 	it('forgets what left the window', () => {
-		const { store } = harness()
-		markChanged(store, ['a'], 0, WINDOW)
-		markChanged(store, ['b'], WINDOW, WINDOW)
+		const { kept, store } = harness()
+		markChanged(kept, ['a'], 0, WINDOW)
+		markChanged(kept, ['b'], WINDOW, WINDOW)
 		expect([...store.list({ prefix: 'changed:' })].map(([key]) => key)).toEqual(['changed:b'])
 	})
 
@@ -582,8 +585,8 @@ describe('the second purge of a change', () => {
 		await run.flushAt(1000)
 		return run
 	}
-	const again = ({ store, clock }: Awaited<ReturnType<typeof settled>>, ...tags: string[]) =>
-		enqueueAgain(store, tags, clock.now, WINDOW)
+	const again = ({ kept, clock }: Awaited<ReturnType<typeof settled>>, ...tags: string[]) =>
+		enqueueAgain(kept, tags, clock.now, WINDOW)
 
 	it('happens once per change, and only for tags that changed', async () => {
 		const run = await settled()
@@ -621,16 +624,16 @@ describe('the second purge of a change', () => {
 
 	it('does not make the window longer', async () => {
 		const run = await settled()
-		const before = changes(run.store, ['product:tee'], run.clock.now, WINDOW)
+		const before = changes(run.kept, ['product:tee'], run.clock.now, WINDOW)
 		again(run, 'product:tee')
 		await run.flushAt(20_000)
-		expect(changes(run.store, ['product:tee'], run.clock.now, WINDOW)).toEqual(before)
+		expect(changes(run.kept, ['product:tee'], run.clock.now, WINDOW)).toEqual(before)
 	})
 
 	it('leaves a change that is still waiting as it is', () => {
 		const run = harness()
 		run.enqueue('product:tee')
-		enqueueAgain(run.store, ['product:tee'], 0, WINDOW)
+		enqueueAgain(run.kept, ['product:tee'], 0, WINDOW)
 		expect(run.pending()[0]).not.toHaveProperty('again')
 	})
 })
@@ -646,27 +649,27 @@ describe('the end of a hold', () => {
 		run.enqueue('a')
 		await run.flushAt(1000)
 		await run.flushAt(20_000)
-		expect(changes(run.store, ['a'], 20_000, WINDOW)).toMatchObject({ changedAt: 0 })
+		expect(changes(run.kept, ['a'], 20_000, WINDOW)).toMatchObject({ changedAt: 0 })
 		// Still settling for the sake of a render, with no change to hold for
 		await run.flushAt(20_000)
-		expect(changes(run.store, ['a'], WINDOW, WINDOW)).toEqual({ resetAt: 0 })
+		expect(changes(run.kept, ['a'], WINDOW, WINDOW)).toEqual({ resetAt: 0 })
 	})
 })
 
 describe('a removal', () => {
 	it('is told apart from a change, within the window', () => {
-		const { store } = memoryStore()
-		markChanged(store, ['a'], 1000, WINDOW)
-		expect(changes(store, ['a'], 2000, WINDOW)).toEqual({ changedAt: 1000, resetAt: 0 })
-		markPurged(store, ['a'], 3000, WINDOW)
-		expect(changes(store, ['a'], 4000, WINDOW)).toEqual({ changedAt: 3000, resetAt: 3000 })
-		expect(changes(store, ['a'], 3000 + WINDOW, WINDOW)).toBeUndefined()
+		const kept = new Rows(memoryStore().store)
+		markChanged(kept, ['a'], 1000, WINDOW)
+		expect(changes(kept, ['a'], 2000, WINDOW)).toEqual({ changedAt: 1000, resetAt: 0 })
+		markPurged(kept, ['a'], 3000, WINDOW)
+		expect(changes(kept, ['a'], 4000, WINDOW)).toEqual({ changedAt: 3000, resetAt: 3000 })
+		expect(changes(kept, ['a'], 3000 + WINDOW, WINDOW)).toBeUndefined()
 	})
 })
 
 describe('a purge that is not over', () => {
-	const state = ({ store, clock }: ReturnType<typeof harness>, ...tags: string[]) =>
-		purging(store, tags, clock.now, WINDOW)
+	const state = ({ kept, clock }: ReturnType<typeof harness>, ...tags: string[]) =>
+		purging(kept, tags, clock.now, WINDOW)
 
 	it('is pending from the change, and after its flush lasts a second more', async () => {
 		const run = harness()
@@ -716,7 +719,7 @@ describe('a purge that is not over', () => {
 		const run = harness()
 		run.enqueue('a')
 		await run.flushAt(1000)
-		enqueueAgain(run.store, ['a'], run.clock.now, WINDOW)
+		enqueueAgain(run.kept, ['a'], run.clock.now, WINDOW)
 		expect(state(run, 'a').pending).toBe(false)
 	})
 

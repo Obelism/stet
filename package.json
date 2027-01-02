@@ -28,7 +28,8 @@
 		"format:check": "oxfmt --check .",
 		"test:create": "node packages/create-stet/test/tarball.ts",
 		"test:plugin-v2": "node packages/stet/test/plugin-v2.ts",
-		"test:waku": "node packages/stet/test/waku-next.ts"
+		"test:waku": "node packages/stet/test/waku-next.ts",
+		"bench": "node packages/stet/bench/run.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^26.0.0",
